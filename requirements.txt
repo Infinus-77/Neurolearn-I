@@ -1,0 +1,26 @@
+flask==3.0.2
+flask-session==0.6.0
+openai==1.30.1
+edge-tts==6.1.9
+PyPDF2==3.0.1
+pymupdf>=1.24.0
+python-dotenv==1.0.1
+nest_asyncio==1.6.0
+requests==2.31.0
+Werkzeug==3.0.2
+firebase-admin>=6.5.0
+gunicorn>=21.2.0
+
+# --- Multi-format ingestion & OCR (pure Python, no tesseract.exe) ---
+rapidocr-onnxruntime>=1.3.24
+onnxruntime>=1.17.0
+Pillow>=10.2.0
+python-pptx>=0.6.23
+
+# --- Persistent RAG knowledge base ---
+# Primary backend: sentence-transformers + faiss-cpu.
+# A NumPy TF-IDF fallback keeps retrieval working if these wheels are unavailable.
+sentence-transformers>=2.7.0
+faiss-cpu>=1.7.4
+numpy>=1.26.0
+scikit-learn>=1.3.0

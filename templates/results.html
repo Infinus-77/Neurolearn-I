@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-3xl mx-auto pt-6 pb-20 text-center animate-slide-up">
+
+    <!-- Victory Header Card -->
+    <div class="glass p-8 md:p-12 mb-8 relative overflow-hidden text-center" style="border-radius: 28px;">
+        <div class="text-7xl mb-4 animate-pop">⭐</div>
+        <h1 class="text-4xl md:text-5xl font-black font-heading mb-2" style="color: #1E293B;">LEVEL COMPLETED!</h1>
+        <p class="text-lg font-bold mb-8" style="color: #64748B;">Great job completing {{ chapter.topic_title }}!</p>
+
+        <!-- 3-Star Rating Display -->
+        <div class="flex justify-center gap-4 text-5xl mb-8 animate-sparkle">
+            <span>⭐</span>
+            <span>⭐</span>
+            <span>⭐</span>
+        </div>
+
+        <!-- Score & XP Badges -->
+        <div class="flex flex-wrap justify-center gap-6 mb-8">
+            <div class="glass px-8 py-5 rounded-2xl flex items-center gap-4" style="background: #F0FDF4; border: 2px solid #10B981;">
+                <span class="text-3xl">🎯</span>
+                <div class="text-left">
+                    <div class="text-xs font-black uppercase" style="color: #059669;">ACCURACY</div>
+                    <div class="text-3xl font-black" style="color: #10B981;" id="score-text">{{ progress.quiz_score }}%</div>
+                </div>
+            </div>
+
+            <div class="glass px-8 py-5 rounded-2xl flex items-center gap-4" style="background: #FEF3C7; border: 2px solid #F59E0B;">
+                <span class="text-3xl">⚡</span>
+                <div class="text-left">
+                    <div class="text-xs font-black uppercase" style="color: #D97706;">XP GAINED</div>
+                    <div class="text-3xl font-black" style="color: #F59E0B;">+{{ progress.xp_earned }} XP</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Button to Next Level -->
+        <div class="flex justify-center">
+            <a href="/chapters" class="btn-primary btn-big text-center px-12">
+                CONTINUE LEVEL PATH ➔
+            </a>
+        </div>
+    </div>
+
+    <!-- AI Performance Insight -->
+    <div class="glass p-6 text-left mb-8" style="border-radius: 20px; background: #F8FAFC;">
+        <div class="flex items-center gap-3 mb-2">
+            <span class="text-xl">💡</span>
+            <h3 class="text-base font-black uppercase" style="color: #10B981;">AI Learning Insight</h3>
+        </div>
+        <p class="text-base font-bold" style="color: #64748B;">{{ chapter.improvement_tip }}</p>
+    </div>
+
+    {% if knowledge_gaps and (knowledge_gaps.weak_concepts or knowledge_gaps.missing_prerequisites or knowledge_gaps.mistake_explanations or knowledge_gaps.revision_recommendations) %}
+    <!-- Concept-level Knowledge Gap Report -->
+    <div class="glass p-6 text-left mb-8" style="border-radius: 20px; background: #F5F3FF; border: 2px solid #DDD6FE;">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div class="flex items-center gap-3">
+                <span class="text-xl">🧠</span>
+                <h3 class="text-base font-black uppercase" style="color: #6D28D9;">Knowledge Gap Report</h3>
+            </div>
+            <span class="text-xs font-black px-3 py-1 rounded-full" style="background:#fff;color:#4338CA;border:1px solid #C7D2FE;">
+                Next difficulty: {{ (target_difficulty or knowledge_gaps.recommended_next_difficulty or 'intermediate')|capitalize }}
+            </span>
+        </div>
+
+        {% if knowledge_gaps.summary %}
+        <p class="text-sm font-bold mb-4" style="color:#4C1D95;">{{ knowledge_gaps.summary }}</p>
+        {% endif %}
+
+        <div class="grid md:grid-cols-2 gap-4 mb-4">
+            <div class="p-4 rounded-2xl bg-white" style="border:1px solid #FECACA;">
+                <p class="text-[10px] font-black uppercase tracking-widest mb-2" style="color:#B91C1C;">Weak concepts</p>
+                <div class="flex flex-wrap gap-2">
+                    {% for concept in knowledge_gaps.weak_concepts or [] %}
+                    <span class="text-xs font-extrabold px-2.5 py-1 rounded-full" style="background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;">{{ concept }}</span>
+                    {% else %}
+                    <span class="text-xs font-bold" style="color:#64748B;">None detected this round.</span>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white" style="border:1px solid #FDE68A;">
+                <p class="text-[10px] font-black uppercase tracking-widest mb-2" style="color:#B45309;">Missing prerequisites</p>
+                <div class="flex flex-wrap gap-2">
+                    {% for concept in knowledge_gaps.missing_prerequisites or [] %}
+                    <span class="text-xs font-extrabold px-2.5 py-1 rounded-full" style="background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;">{{ concept }}</span>
+                    {% else %}
+                    <span class="text-xs font-bold" style="color:#64748B;">No prerequisite gaps detected.</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        {% if knowledge_gaps.mistake_explanations %}
+        <div class="mb-4">
+            <p class="text-[10px] font-black uppercase tracking-widest mb-2" style="color:#6D28D9;">Mistake explanations</p>
+            <div class="space-y-2">
+                {% for item in knowledge_gaps.mistake_explanations[:6] %}
+                <div class="p-3 rounded-xl bg-white" style="border:1px solid #E9D5FF;">
+                    <p class="text-xs font-black" style="color:#1E293B;">{{ item.concept }}</p>
+                    <p class="text-xs font-semibold mt-1" style="color:#64748B;">{{ item.why_wrong }}</p>
+                    {% if item.correction %}<p class="text-xs font-bold mt-1" style="color:#047857;">✓ {{ item.correction }}</p>{% endif %}
+                    {% if item.citation %}<span class="inline-block text-[10px] font-bold mt-2 px-2 py-0.5 rounded-full" style="background:#E0F2FE;color:#0369A1;">📄 {{ item.citation }}</span>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="flex items-center justify-between gap-3 mb-3">
+            <p class="text-[10px] font-black uppercase tracking-widest" style="color:#6D28D9;">RAG-grounded revision cards & micro-practice</p>
+            <button onclick="refreshRevisionPlan()" class="text-[11px] font-black px-3 py-1.5 rounded-full" style="background:#6C63FF;color:#fff;">Generate / refresh</button>
+        </div>
+        <div id="revision-cards" class="space-y-3">
+            {% for rec in knowledge_gaps.revision_recommendations or [] %}
+            <div class="p-4 rounded-2xl bg-white" style="border:1px solid #DDD6FE;">
+                <div class="flex items-start justify-between gap-2">
+                    <h4 class="text-sm font-black" style="color:#5B21B6;">{{ rec.title or rec.concept }}</h4>
+                    <span class="text-[10px] font-extrabold px-2 py-1 rounded-full" style="background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;">📄 {{ rec.citation or 'Chapter material' }}</span>
+                </div>
+                <p class="text-xs font-semibold mt-2" style="color:#4C1D95;line-height:1.6;">{{ rec.explanation }}</p>
+                {% for q in rec.micro_practice or [] %}
+                <div class="mt-3 p-3 rounded-xl" style="background:#F8FAFC;border:1px solid #E2E8F0;">
+                    <p class="text-xs font-black mb-2" style="color:#1E293B;">{{ loop.index }}. {{ q.question }}</p>
+                    <div class="grid gap-1">
+                        {% for opt in q.options %}
+                        <button type="button" onclick="checkResultsPractice(this, {{ loop.index0 }}, {{ q.correct_index }})"
+                            class="text-left text-xs font-bold px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-violet-400">
+                            {{ ['A','B','C','D'][loop.index0] if loop.index0 < 4 else loop.index0 }}. {{ opt }}
+                        </button>
+                        {% endfor %}
+                    </div>
+                    <p class="text-[11px] font-bold mt-2 hidden micro-feedback" style="color:#047857;">{{ q.explanation }}</p>
+                </div>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- HIDDEN SHARE CARD -->
+<div id="share-card" class="fixed -left-[1000px] top-0 w-[400px] h-[250px] p-8 flex flex-col justify-between overflow-hidden"
+     style="background: #1E293B;">
+    <div class="relative z-10">
+        <h4 class="font-bold text-xs uppercase tracking-widest mb-1" style="color: #10B981;">NeuroLearn AI Achievement</h4>
+        <h2 class="text-2xl font-bold text-white mb-4">{{ student_name }}</h2>
+        <p class="text-sm" style="color: #94A3B8;">{{ chapter.topic_title }} Mastery</p>
+    </div>
+</div>
+
+<script>
+    window.resultData = {
+        score: {{ progress.quiz_score }},
+        xp: {{ progress.xp_earned }},
+        name: "{{ student_name }}",
+        topic: "{{ chapter.topic_title }}",
+        topicId: {{ topic_id|default(0) }}
+    };
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="{{ url_for('static', filename='js/results.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dna_card.js') }}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const dnaCard = new DNACard();
+        const genBtn = document.getElementById('btn-gen-dna');
+        const dlBtn = document.getElementById('btn-download-dna');
+        const canvas = document.getElementById('dna-card-canvas');
+        const loading = document.getElementById('dna-card-loading');
+
+        genBtn.addEventListener('click', async () => {
+            const topicId = window.resultData?.topicId;
+            if (topicId === null || topicId === undefined) {
+                alert('Topic data not available for DNA card.');
+                return;
+            }
+
+            genBtn.style.display = 'none';
+            loading.classList.remove('hidden');
+
+            const data = await dnaCard.fetchData(topicId);
+            loading.classList.add('hidden');
+
+            if (data) {
+                canvas.style.display = 'block';
+                dnaCard.renderCard(data, canvas);
+                dlBtn.style.display = 'inline-flex';
+            } else {
+                genBtn.style.display = 'inline-flex';
+                alert('Could not generate DNA card. Try again later.');
+            }
+        });
+
+        dlBtn.addEventListener('click', () => {
+            dnaCard.downloadCard();
+        });
+    });
+
+    function checkResultsPractice(button, selected, correct) {
+        const box = button.closest('div');
+        const buttons = box.querySelectorAll('button');
+        buttons.forEach(b => { b.disabled = true; });
+        if (selected === correct) {
+            button.style.background = '#ECFDF5';
+            button.style.borderColor = '#10B981';
+        } else {
+            button.style.background = '#FEF2F2';
+            button.style.borderColor = '#EF4444';
+            if (buttons[correct]) {
+                buttons[correct].style.background = '#ECFDF5';
+                buttons[correct].style.borderColor = '#10B981';
+            }
+        }
+        const feedback = button.closest('.p-3')?.querySelector('.micro-feedback');
+        if (feedback) feedback.classList.remove('hidden');
+    }
+
+    async function refreshRevisionPlan() {
+        const topicId = window.resultData?.topicId;
+        const container = document.getElementById('revision-cards');
+        if (!container) return;
+        container.innerHTML = '<p class="text-xs font-bold" style="color:#6D28D9;">Building citation-backed booster cards…</p>';
+        try {
+            const response = await fetch('/api/generate-revision', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ topic_id: topicId, force: true })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || 'Could not generate revision');
+            const recs = data.revision_recommendations || [];
+            if (!recs.length) {
+                container.innerHTML = '<p class="text-xs font-bold" style="color:#64748B;">No booster cards available yet.</p>';
+                return;
+            }
+            container.innerHTML = recs.map((rec) => `
+                <div class="p-4 rounded-2xl bg-white" style="border:1px solid #DDD6FE;">
+                    <div class="flex items-start justify-between gap-2">
+                        <h4 class="text-sm font-black" style="color:#5B21B6;">${rec.title || rec.concept}</h4>
+                        <span class="text-[10px] font-extrabold px-2 py-1 rounded-full" style="background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;">📄 ${rec.citation || 'Chapter material'}</span>
+                    </div>
+                    <p class="text-xs font-semibold mt-2" style="color:#4C1D95;line-height:1.6;">${rec.explanation || ''}</p>
+                    ${(rec.micro_practice || []).map((q) => `
+                        <div class="mt-3 p-3 rounded-xl" style="background:#F8FAFC;border:1px solid #E2E8F0;">
+                            <p class="text-xs font-black mb-2" style="color:#1E293B;">${q.question}</p>
+                            <div class="grid gap-1">
+                                ${(q.options || []).map((opt, oi) => `
+                                    <button type="button" onclick="checkResultsPractice(this, ${oi}, ${q.correct_index})"
+                                        class="text-left text-xs font-bold px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-violet-400">
+                                        ${String.fromCharCode(65 + oi)}. ${opt}
+                                    </button>`).join('')}
+                            </div>
+                            <p class="text-[11px] font-bold mt-2 hidden micro-feedback" style="color:#047857;">${q.explanation || ''}</p>
+                        </div>`).join('')}
+                </div>`).join('');
+        } catch (error) {
+            container.innerHTML = `<p class="text-xs font-bold text-rose-600">${error.message}</p>`;
+        }
+    }
+</script>
+{% endblock %}

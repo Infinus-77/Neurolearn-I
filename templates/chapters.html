@@ -1,0 +1,449 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-3xl mx-auto pt-4 md:pt-6 pb-20 px-4 animate-slide-up w-full box-border">
+    <!-- Unit Banner -->
+    <div class="p-4 sm:p-6 mb-10 text-white relative overflow-hidden w-full box-border" 
+         style="background: #58CC02; border-radius: 24px; border-bottom: 6px solid #46A302; box-shadow: 0 8px 0 #E5E5E5;">
+        <div class="flex items-center justify-between gap-4">
+            <div>
+                <span class="text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full bg-white/20 text-white inline-block mb-2">
+                    SECTION 1 • {{ syllabus.subject_domain }}
+                </span>
+                <h1 class="text-2xl sm:text-3xl font-black font-heading tracking-tight mb-1 break-words">{{ syllabus.topic_title }}</h1>
+                <p class="text-white/90 text-sm font-bold flex flex-wrap items-center gap-1 sm:gap-3">
+                    <span>⚡ {{ total_xp }} Total XP</span>
+                    <span>•</span>
+                    <span>🎯 {{ completed_count|default(0) }}/{{ syllabus.chapters|length }} Completed</span>
+                    <span>•</span>
+                    <span>📝 {{ attempted_count|default(0) }} Attempted</span>
+                </p>
+            </div>
+            <div class="hidden sm:block text-5xl">
+                🧠
+            </div>
+        </div>
+    </div>
+
+    <!-- Adaptive status + Knowledge Base actions -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full" style="background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;">
+                🎯 Adaptive difficulty: {{ (target_difficulty or 'intermediate')|capitalize }}
+            </span>
+            {% if kb_stats and kb_stats.chunk_count %}
+            <span class="text-xs font-bold px-3 py-1 rounded-full" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">
+                📚 {{ kb_stats.chunk_count }} source chunks
+            </span>
+            {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <button id="save-course-btn" onclick="saveCurrentCourse()" class="btn-secondary text-xs font-black px-4 py-2 rounded-xl" style="border:1px solid #A7F3D0;color:#047857;background:#ECFDF5;">
+                <i class="fas fa-bookmark mr-1"></i> Save Course
+            </button>
+            {% if topic_id %}
+            <a href="/api/export-course/{{ topic_id }}" class="btn-secondary text-xs font-black px-4 py-2 rounded-xl" style="border:1px solid #CBD5E1;color:#334155;background:#FFFFFF;">
+                <i class="fas fa-download mr-1"></i> Export
+            </a>
+            {% endif %}
+            <button onclick="openAddMaterial()" class="btn-secondary text-xs font-black px-4 py-2 rounded-xl" style="border:2px solid #BAE6FD;color:#0369A1;background:#F0F9FF;">
+                <i class="fas fa-plus-circle mr-1"></i> Add More Notes / Images
+            </button>
+        </div>
+    </div>
+    <p id="save-course-status" class="text-xs font-bold mb-4 hidden" style="color:#047857;"></p>
+
+    {% if syllabus.prerequisite_warning %}
+    <div class="mb-6 p-4 rounded-2xl text-sm font-bold" style="background:#FFFBEB;border:2px solid #FCD34D;color:#92400E;">
+        ⚠️ Prerequisite check: {{ syllabus.prerequisite_warning }}
+    </div>
+    {% endif %}
+
+    {% if knowledge_gaps and (knowledge_gaps.weak_concepts or knowledge_gaps.missing_prerequisites) %}
+    <div class="mb-6 p-5 rounded-2xl" style="background:#F5F3FF;border:2px solid #DDD6FE;">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <h3 class="text-sm font-black uppercase tracking-widest" style="color:#5B21B6;">🧠 Concept Mastery Snapshot</h3>
+            <button onclick="openRevisionBooster()" class="text-xs font-black px-3 py-1.5 rounded-full" style="background:#6C63FF;color:#fff;">Open booster path</button>
+        </div>
+        {% if knowledge_gaps.weak_concepts %}
+        <p class="text-xs font-bold mb-2" style="color:#6D28D9;">Revisit: {{ knowledge_gaps.weak_concepts|join(', ') }}</p>
+        {% endif %}
+        {% if knowledge_gaps.missing_prerequisites %}
+        <p class="text-xs font-bold" style="color:#B45309;">Missing prerequisites: {{ knowledge_gaps.missing_prerequisites|join(', ') }}</p>
+        {% endif %}
+        <div class="flex flex-wrap gap-2 mt-3">
+            {% for concept, data in concept_mastery.items() %}
+                {% set status = data.status if data is mapping else data %}
+                <span class="text-[11px] font-extrabold px-2.5 py-1 rounded-full"
+                      style="{% if status == 'mastered' %}background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;{% elif status == 'developing' %}background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;{% else %}background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;{% endif %}">
+                    {{ '✅' if status == 'mastered' else ('🟡' if status == 'developing' else '🔴') }} {{ concept }}
+                </span>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Additive remedial / prerequisite booster node (never locks the core path) -->
+    {% if knowledge_gaps and knowledge_gaps.needs_remedial_revision %}
+    <div class="mb-6 p-4 rounded-2xl flex items-center gap-4 cursor-pointer"
+         style="background:#FFFBEB;border:2px dashed #F59E0B;"
+         onclick="openRevisionBooster()" id="revision-booster-node">
+        <div class="w-14 h-14 rounded-full flex items-center justify-center text-2xl flex-shrink-0" style="background:#FEF3C7;border:2px solid #F59E0B;">🛠️</div>
+        <div class="flex-1">
+            <div class="text-xs font-black uppercase tracking-widest" style="color:#B45309;">Optional booster · does not lock your path</div>
+            <div class="text-base font-black" style="color:#92400E;">Remedial Revision & Prerequisite Booster</div>
+            <div class="text-xs font-bold" style="color:#B45309;">Targeted practice from your own uploaded sources.</div>
+        </div>
+        <span class="text-2xl">→</span>
+    </div>
+    {% endif %}
+
+    <!-- Winding Learning Path -->
+    <div class="chapter-path my-8">
+        {% for chapter in syllabus.chapters %}
+            {% set c_id = chapter.id|string %}
+            {% set prev_id = (chapter.id|int - 1)|string %}
+            {% set ch_prog = progress.get(c_id) or {} %}
+            {% set is_unlocked = (loop.first or progress.get(prev_id, {}).get('completed')) %}
+            {% set is_completed = ch_prog.get('completed') %}
+            {% set is_attempted = (ch_prog.get('attempted') or ch_prog.get('lesson_viewed') or ch_prog.get('quiz_started') or ((ch_prog.get('quiz_attempts') or [])|length > 0) or ((ch_prog.get('game_attempts') or [])|length > 0)) %}
+
+            <!-- Node Container -->
+            <div class="chapter-path-node {% if is_completed %}completed{% elif is_unlocked %}current{% else %}locked{% endif %}"
+                 onclick="{% if is_unlocked %}startChapter({{ chapter.id }}){% else %}alert('Finish previous lessons to unlock this node! 🔒'){% endif %}"
+                 id="path-node-{{ chapter.id }}">
+
+                <!-- Circular Button Node -->
+                <div class="chapter-path-circle">
+                    {% if is_completed %}
+                        ⭐
+                    {% elif not is_unlocked %}
+                        🔒
+                    {% else %}
+                        📖
+                    {% endif %}
+                </div>
+
+                <!-- Info Box -->
+                <div class="chapter-path-info glass p-4 flex-1 sm:flex-none" style="min-width: 150px; max-width: 100%; border-radius: 18px; box-sizing: border-box;">
+                    <div class="text-xs font-extrabold uppercase" style="color: #777777;">
+                        LESSON {{ chapter.id }}
+                    </div>
+                    <div class="chapter-path-title" style="color: #3C3C3C;">
+                        {{ chapter.title }}
+                    </div>
+                    {% if chapter.key_concepts %}
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        {% for concept in chapter.key_concepts[:4] %}
+                            {% set m = concept_mastery.get(concept) %}
+                            {% set status = m.status if (m and m is mapping) else 'new' %}
+                            <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full"
+                                  style="{% if status == 'mastered' %}background:#ECFDF5;color:#047857;{% elif status == 'developing' %}background:#FFFBEB;color:#B45309;{% elif status == 'weak' %}background:#FEF2F2;color:#B91C1C;{% else %}background:#F1F5F9;color:#64748B;{% endif %}">
+                                {{ concept }}
+                            </span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    {% if chapter.prerequisites %}
+                    <div class="text-[10px] font-bold mt-1" style="color:#94A3B8;">Needs: {{ chapter.prerequisites|join(', ') }}</div>
+                    {% endif %}
+                    {% if is_completed %}
+                        <div class="chapter-path-stars" style="color: #FFC800;">
+                            ⭐⭐⭐ <span class="text-xs font-bold" style="color: #58CC02;">({{ ch_prog.quiz_score }}%{% if ch_prog.quiz_attempts %} · {{ ch_prog.quiz_attempts|length }} attempt{% if ch_prog.quiz_attempts|length != 1 %}s{% endif %}{% endif %})</span>
+                        </div>
+                    {% elif is_attempted %}
+                        <div class="text-xs font-black mt-1" style="color: #92400E;">
+                            📝 ATTEMPTED · CONTINUE →
+                        </div>
+                    {% elif is_unlocked %}
+                        <div class="text-xs font-bold mt-1" style="color: #58CC02;">
+                            TAP TO START →
+                        </div>
+                    {% else %}
+                        <div class="text-xs font-bold mt-1" style="color: #AFB5C0;">
+                            LOCKED
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Path Connector Line -->
+            {% if not loop.last %}
+                <div class="chapter-path-connector {% if is_completed %}done{% endif %}"></div>
+            {% endif %}
+
+        {% endfor %}
+    </div>
+</div>
+
+<script>
+    async function startChapter(chapterId) {
+        const loader = document.getElementById('chapter-loader');
+        const progressBar = document.getElementById('generation-progress-bar');
+        const progressText = document.getElementById('generation-progress-text');
+        const statusMessage = document.getElementById('generation-status');
+        
+        loader.classList.remove('hidden');
+        progressBar.style.width = '0%';
+        progressText.textContent = '0%';
+        statusMessage.textContent = 'Preparing your interactive lesson...';
+        
+        let simulatedProgress = 0;
+        const progressInterval = setInterval(() => {
+            if (simulatedProgress < 85) {
+                simulatedProgress += Math.random() * 25;
+                if (simulatedProgress > 85) simulatedProgress = 85;
+                progressBar.style.width = simulatedProgress + '%';
+                progressText.textContent = Math.round(simulatedProgress) + '%';
+            }
+        }, 250);
+        
+        try {
+            const response = await fetch(`/api/generate-chapter/${chapterId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            
+            clearInterval(progressInterval);
+            progressBar.style.width = '100%';
+            progressText.textContent = '100%';
+            
+            const result = await response.json();
+            if (result.status === 'success' || result.status === 'cached') {
+                window.location.href = `/learn/${chapterId}`;
+            } else {
+                alert(`Error: ${result.error || 'Failed to start lesson'}`);
+                loader.classList.add('hidden');
+            }
+        } catch (error) {
+            clearInterval(progressInterval);
+            alert('Error loading lesson: ' + error.message);
+            loader.classList.add('hidden');
+        }
+    }
+</script>
+
+<!-- Loading Overlay -->
+<div id="chapter-loader" class="fixed inset-0 bg-black/80 z-[1000] hidden flex flex-col items-center justify-center backdrop-blur-sm">
+    <div class="w-full max-w-sm px-8">
+        <div class="flex justify-center mb-8">
+            <div class="relative w-20 h-20">
+                <div class="absolute inset-0 rounded-full" style="border: 3px solid rgba(108,99,255,0.15);"></div>
+                <div class="absolute inset-0 rounded-full animate-spin" style="border: 3px solid transparent; border-top-color: #4ECDC4;"></div>
+                <div class="absolute inset-2 flex items-center justify-center text-2xl">📚</div>
+            </div>
+        </div>
+        
+        <p id="generation-status" class="text-lg font-bold text-white text-center mb-6">Initializing chapter generation...</p>
+        
+        <div class="w-full rounded-full overflow-hidden h-2 mb-3" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);">
+            <div id="generation-progress-bar" class="h-full transition-all duration-300" style="width: 0%; background: linear-gradient(90deg, #FF6B6B, #FFB347, #4ECDC4);"></div>
+        </div>
+        
+        <p id="generation-progress-text" class="text-center text-sm font-bold" style="color: #9B96B0;">0%</p>
+        
+        <div class="mt-6 space-y-2">
+            <div class="flex items-center gap-3 text-xs" style="color: #9B96B0;">
+                <div class="w-2 h-2 rounded-full" style="background: rgba(255,107,107,0.4);"></div>
+                <span>Analyzing source material</span>
+            </div>
+            <div class="flex items-center gap-3 text-xs" style="color: #9B96B0;">
+                <div class="w-2 h-2 rounded-full" style="background: rgba(78,205,196,0.4);"></div>
+                <span>Personalizing content</span>
+            </div>
+            <div class="flex items-center gap-3 text-xs" style="color: #9B96B0;">
+                <div class="w-2 h-2 rounded-full" style="background: rgba(255,179,71,0.4);"></div>
+                <span>Generating comprehensive lecture</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add material modal -->
+<div id="add-material-modal" class="fixed inset-0 z-[1100] hidden items-center justify-center p-4" style="background:rgba(15,23,42,.55);backdrop-filter:blur(4px);">
+    <div class="bg-white w-full max-w-lg rounded-3xl p-6 relative" style="max-height:90vh;overflow-y:auto;">
+        <button onclick="closeAddMaterial()" class="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-100 text-slate-500 font-black">✕</button>
+        <h3 class="text-2xl font-black mb-1" style="color:#1E293B;">Add More Notes / Images</h3>
+        <p class="text-xs font-bold mb-4" style="color:#64748B;">These are appended to this topic's persistent knowledge base. Your current path stays unlocked.</p>
+        <form id="add-material-form" onsubmit="return submitAddMaterial(event)">
+            <label class="block text-xs font-black uppercase tracking-widest mb-2" style="color:#475569;">Files (PDF, PPTX, images, TXT/MD)</label>
+            <input id="add-material-files" type="file" multiple accept=".pdf,.txt,.md,.pptx,.png,.jpg,.jpeg,.webp"
+                   class="w-full text-sm p-3 rounded-xl border-2 border-slate-200 mb-4">
+            <label class="block text-xs font-black uppercase tracking-widest mb-2" style="color:#475569;">Or type/paste notes</label>
+            <textarea id="add-material-text" rows="4" class="w-full text-sm p-3 rounded-xl border-2 border-slate-200 mb-4 resize-none" placeholder="Paste extra notes here…"></textarea>
+            <button type="submit" id="add-material-submit" class="btn-primary w-full py-3 text-sm font-black">ADD TO KNOWLEDGE BASE →</button>
+            <p id="add-material-status" class="text-xs font-bold mt-3 text-center hidden"></p>
+        </form>
+    </div>
+</div>
+
+<!-- Revision booster modal -->
+<div id="revision-modal" class="fixed inset-0 z-[1100] hidden items-center justify-center p-4" style="background:rgba(15,23,42,.6);backdrop-filter:blur(4px);">
+    <div class="bg-white w-full max-w-2xl rounded-3xl p-6 relative" style="max-height:90vh;overflow-y:auto;">
+        <button onclick="closeRevisionBooster()" class="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-100 text-slate-500 font-black">✕</button>
+        <h3 class="text-2xl font-black mb-1" style="color:#1E293B;">🛠️ Revision Booster</h3>
+        <p class="text-xs font-bold mb-4" style="color:#64748B;">Grounded in your own uploaded sources. Practice is private and optional.</p>
+        <div id="revision-content" class="space-y-4">
+            <button onclick="loadRevisionBooster(true)" class="btn-secondary w-full py-3 text-sm font-black">Generate booster cards</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const ACTIVE_TOPIC_ID = "{{ topic_id or session.get('active_topic_id', '') }}";
+
+    async function saveCurrentCourse() {
+        const btn = document.getElementById('save-course-btn');
+        const status = document.getElementById('save-course-status');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Saving...';
+        }
+        try {
+            const response = await fetch('/api/save-course', { method: 'POST' });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || 'Could not save course');
+            if (status) {
+                status.classList.remove('hidden');
+                status.style.color = '#047857';
+                status.textContent = `Saved "${data.topic_title}" (${data.saved_chapters} chapter(s), ${data.attempted_count} attempted lesson(s)).` + (data.is_guest ? ' Sign in anytime to sync across sessions.' : '');
+            }
+            if (btn) btn.innerHTML = '<i class="fas fa-check mr-1"></i> Saved';
+        } catch (error) {
+            if (status) {
+                status.classList.remove('hidden');
+                status.style.color = '#B91C1C';
+                status.textContent = error.message;
+            }
+            if (btn) btn.innerHTML = '<i class="fas fa-bookmark mr-1"></i> Save Course';
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    function openAddMaterial() {
+        document.getElementById('add-material-modal').classList.remove('hidden');
+        document.getElementById('add-material-modal').classList.add('flex');
+    }
+    function closeAddMaterial() {
+        document.getElementById('add-material-modal').classList.add('hidden');
+        document.getElementById('add-material-modal').classList.remove('flex');
+    }
+
+    async function submitAddMaterial(event) {
+        event.preventDefault();
+        const files = document.getElementById('add-material-files').files;
+        const text = document.getElementById('add-material-text').value.trim();
+        const status = document.getElementById('add-material-status');
+        if (!files.length && !text) {
+            status.textContent = 'Choose a file or paste some notes first.';
+            status.className = 'text-xs font-bold mt-3 text-center text-rose-600';
+            return false;
+        }
+        const formData = new FormData();
+        formData.append('topic_id', ACTIVE_TOPIC_ID);
+        if (text) formData.append('text_input', text);
+        Array.from(files).forEach(f => formData.append('files', f));
+
+        const btn = document.getElementById('add-material-submit');
+        btn.disabled = true;
+        btn.textContent = 'Reading & indexing…';
+        status.className = 'text-xs font-bold mt-3 text-center text-sky-700';
+        status.textContent = 'Extracting text and updating your knowledge base…';
+        status.classList.remove('hidden');
+        try {
+            const response = await fetch('/api/add-material', { method: 'POST', body: formData });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || 'Upload failed');
+            status.className = 'text-xs font-bold mt-3 text-center text-emerald-700';
+            status.textContent = `Added ${data.added_segments} segment(s). Knowledge base now has ${data.kb?.chunk_count || 0} chunks.`;
+            setTimeout(() => window.location.reload(), 900);
+        } catch (error) {
+            status.className = 'text-xs font-bold mt-3 text-center text-rose-600';
+            status.textContent = error.message;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'ADD TO KNOWLEDGE BASE →';
+        }
+        return false;
+    }
+
+    function openRevisionBooster() {
+        document.getElementById('revision-modal').classList.remove('hidden');
+        document.getElementById('revision-modal').classList.add('flex');
+        if (!window.__revisionLoaded) loadRevisionBooster(false);
+    }
+    function closeRevisionBooster() {
+        document.getElementById('revision-modal').classList.add('hidden');
+        document.getElementById('revision-modal').classList.remove('flex');
+    }
+
+    function renderRevisionCards(data) {
+        const container = document.getElementById('revision-content');
+        const recs = data.revision_recommendations || [];
+        if (!recs.length) {
+            container.innerHTML = '<p class="text-sm font-bold text-slate-600">No booster cards yet. Practise a quiz first, then return here.</p>';
+            return;
+        }
+        container.innerHTML = recs.map((rec, index) => {
+            const practice = (rec.micro_practice || []).map((q, qi) => `
+                <div class="mt-3 p-3 rounded-xl" style="background:#F8FAFC;border:1px solid #E2E8F0;">
+                    <p class="text-xs font-black mb-2" style="color:#1E293B;">${qi + 1}. ${q.question}</p>
+                    <div class="grid gap-1">
+                        ${(q.options || []).map((opt, oi) => `
+                            <button type="button" onclick="checkMicroPractice(this, ${oi}, ${q.correct_index})"
+                                class="text-left text-xs font-bold px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-violet-400">
+                                ${String.fromCharCode(65 + oi)}. ${opt}
+                            </button>`).join('')}
+                    </div>
+                    <p class="text-[11px] font-bold mt-2 hidden micro-feedback" style="color:#047857;">${q.explanation || ''}</p>
+                </div>`).join('');
+            return `
+                <div class="p-4 rounded-2xl" style="background:#F5F3FF;border:2px solid #DDD6FE;">
+                    <div class="flex items-start justify-between gap-2">
+                        <h4 class="text-sm font-black" style="color:#5B21B6;">${index + 1}. ${rec.title || rec.concept}</h4>
+                        <span class="text-[10px] font-extrabold px-2 py-1 rounded-full" style="background:#fff;color:#4338CA;border:1px solid #C7D2FE;">📄 ${rec.citation || 'Source'}</span>
+                    </div>
+                    <p class="text-xs font-semibold mt-2" style="color:#4C1D95;line-height:1.6;">${rec.explanation || ''}</p>
+                    ${practice}
+                </div>`;
+        }).join('');
+    }
+
+    function checkMicroPractice(button, selected, correct) {
+        const box = button.closest('div');
+        const buttons = box.querySelectorAll('button');
+        buttons.forEach(b => { b.disabled = true; });
+        if (selected === correct) {
+            button.style.background = '#ECFDF5';
+            button.style.borderColor = '#10B981';
+        } else {
+            button.style.background = '#FEF2F2';
+            button.style.borderColor = '#EF4444';
+            if (buttons[correct]) {
+                buttons[correct].style.background = '#ECFDF5';
+                buttons[correct].style.borderColor = '#10B981';
+            }
+        }
+        const feedback = button.closest('.p-3')?.querySelector('.micro-feedback');
+        if (feedback) feedback.classList.remove('hidden');
+    }
+
+    async function loadRevisionBooster(force) {
+        const container = document.getElementById('revision-content');
+        container.innerHTML = '<p class="text-sm font-bold text-slate-600">Building citation-backed booster cards…</p>';
+        try {
+            const response = await fetch('/api/generate-revision', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ topic_id: ACTIVE_TOPIC_ID, force: Boolean(force) })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || 'Could not generate revision');
+            window.__revisionLoaded = true;
+            renderRevisionCards(data);
+        } catch (error) {
+            container.innerHTML = `<p class="text-sm font-bold text-rose-600">${error.message}</p>`;
+        }
+    }
+</script>
+{% endblock %}
