@@ -213,12 +213,20 @@ class RESTCollection:
                 r = requests.get(url, headers=self._store._auth_headers(), timeout=5)
             if r.status_code == 200:
                 raw_docs = r.json().get('documents', [])
+                docs = []
+                remote_ids = set()
                 for rd in raw_docs:
                     name_parts = rd.get('name', '').split('/')
                     d_id = name_parts[-1] if name_parts else 'unknown'
+                    remote_ids.add(d_id)
                     fields = rd.get('fields', {})
                     data = {k: firestore_to_py(v) for k, v in fields.items()}
                     self._store.set_cached(self.name, d_id, data, persist=False)
+                    docs.append(MemoryDoc(d_id, data))
+                if not self._store._store_path:
+                    # Remote Firestore succeeded and no local disk DB is enabled: return authoritative remote docs.
+                    self._store.replace_collection_cache(self.name, {d.id: d.to_dict() for d in docs})
+                    return docs
                 if raw_docs:
                     self._store._flush()
         except Exception as e:
@@ -231,14 +239,12 @@ class RESTCollection:
         return [RESTDocumentRef(self._store, self.name, d.id) for d in docs]
 
 class ResilientRESTFirestore:
-    """Firestore REST client backed by an atomic local JSON store so courses and attempts survive restarts."""
+    """Firestore REST client with optional local JSON persistence (when NEUROLEARN_LOCAL_DB_PATH or store_path is set)."""
     def __init__(self, store_path=None):
         self._lock = threading.RLock()
         self._remote_warned = False
-        self._store_path = store_path or os.getenv(
-            "NEUROLEARN_LOCAL_DB_PATH",
-            os.path.join(app.root_path, "local_db", "firestore_store.json"),
-        )
+        env_path = (os.getenv("NEUROLEARN_LOCAL_DB_PATH") or "").strip()
+        self._store_path = store_path or env_path or None
         self._cache = {}
         self._load()
 
@@ -279,6 +285,10 @@ class ResilientRESTFirestore:
         with self._lock:
             coll = self._cache.get(collection, {})
             return {k: dict(v) for k, v in coll.items() if isinstance(v, dict)}
+
+    def replace_collection_cache(self, collection, items):
+        with self._lock:
+            self._cache[collection] = {str(k): _sanitize_store_value(v) for k, v in (items or {}).items()}
 
     def set_cached(self, collection, doc_id, data, persist=True):
         clean = _sanitize_store_value(data)
