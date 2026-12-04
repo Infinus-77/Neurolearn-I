@@ -1377,70 +1377,76 @@ def index():
 
 @app.route("/upload", methods=["POST"])
 def upload():
-    user_type = request.form.get("user_type")
-    content_type = request.form.get("content_type")  # 'file' or 'text' (legacy compatible)
-    
-    # Multi-file ingestion: accepts `files` (preferred), legacy `file`, and typed notes.
-    segments, errors = _request_segments()
-    if not segments:
-        message = "No readable content provided."
-        if errors:
-            message = "; ".join(e["error"] for e in errors[:3])
-        return jsonify({"error": message, "file_errors": errors}), 400
+    try:
+        user_type = request.form.get("user_type")
+        content_type = request.form.get("content_type")  # 'file' or 'text' (legacy compatible)
+        
+        # Multi-file ingestion: accepts `files` (preferred), legacy `file`, and typed notes.
+        segments, errors = _request_segments()
+        if not segments:
+            message = "No readable content provided."
+            if errors:
+                message = "; ".join(e["error"] for e in errors[:3])
+            return jsonify({"error": message, "file_errors": errors}), 400
 
-    raw_text = "\n\n".join(seg["text"] for seg in segments if seg.get("text")).strip()
-    if not raw_text:
-        return jsonify({"error": "Files were read but contained no extractable text.", "file_errors": errors}), 400
+        raw_text = "\n\n".join(seg["text"] for seg in segments if seg.get("text")).strip()
+        if not raw_text:
+            return jsonify({"error": "Files were read but contained no extractable text.", "file_errors": errors}), 400
 
-    session["user_type"] = user_type
-    session["raw_content"] = raw_text
-    session["raw_segments"] = segments
-    session["upload_summary"] = summarize_segments(segments)
-    session["word_count"] = len(raw_text.split())
-    session["ai_data"] = {"syllabus": None}  # Initialize ai_data dictionary
-    session["chapter_progress"] = {}  # Initialize chapter progress tracking
-    # A new upload starts a brand-new course. Detach from the previous topic so
-    # its saved syllabus, chapters, and attempt history are never overwritten.
-    session.pop("active_topic_id", None)
-    # A new upload starts a fresh adaptive state.
-    session.pop("knowledge_gaps", None)
-    session.pop("concept_mastery", None)
-    session.pop("target_difficulty", None)
-    session.pop("kb_stats", None)
-    session.modified = True
+        session["user_type"] = user_type
+        session["raw_content"] = raw_text
+        session["raw_segments"] = segments
+        session["upload_summary"] = summarize_segments(segments)
+        session["word_count"] = len(raw_text.split())
+        session["ai_data"] = {"syllabus": None}  # Initialize ai_data dictionary
+        session["chapter_progress"] = {}  # Initialize chapter progress tracking
+        # A new upload starts a brand-new course. Detach from the previous topic so
+        # its saved syllabus, chapters, and attempt history are never overwritten.
+        session.pop("active_topic_id", None)
+        # A new upload starts a fresh adaptive state.
+        session.pop("knowledge_gaps", None)
+        session.pop("concept_mastery", None)
+        session.pop("target_difficulty", None)
+        session.pop("kb_stats", None)
+        session.modified = True
 
-    print(
-        f"📥 [UPLOAD] {len(segments)} segment(s), {session['word_count']} words, "
-        f"OCR segments={sum(1 for s in segments if s.get('ocr_used'))}"
-    )
+        print(
+            f"📥 [UPLOAD] {len(segments)} segment(s), {session['word_count']} words, "
+            f"OCR segments={sum(1 for s in segments if s.get('ocr_used'))}"
+        )
 
-    if user_type == "parent":
-        return jsonify({
-            "redirect": url_for("parent_form"),
-            "files": session["upload_summary"],
-            "segments": len(segments),
-            "word_count": session["word_count"],
-            "ocr_used": any(s.get("ocr_used") for s in segments),
-            "errors": errors,
-        })
-    else:
-        # Default profile for child
-        session["learning_profile"] = {
-            "student_name": "Learner",
-            "age_range": session.get("age_range", "11-13"),
-            "has_adhd": False, "has_dyslexia": False, "has_autism": False,
-            "has_anxiety": False, "slow_processing": False, 
-            "working_memory": False, "sensory_sensitive": False,
-            "confidence_level": "medium"
-        }
-        return jsonify({
-            "redirect": url_for("onboarding"),
-            "files": session["upload_summary"],
-            "segments": len(segments),
-            "word_count": session["word_count"],
-            "ocr_used": any(s.get("ocr_used") for s in segments),
-            "errors": errors,
-        })
+        if user_type == "parent":
+            return jsonify({
+                "redirect": url_for("parent_form"),
+                "files": session["upload_summary"],
+                "segments": len(segments),
+                "word_count": session["word_count"],
+                "ocr_used": any(s.get("ocr_used") for s in segments),
+                "errors": errors,
+            })
+        else:
+            # Default profile for child
+            session["learning_profile"] = {
+                "student_name": "Learner",
+                "age_range": session.get("age_range", "11-13"),
+                "has_adhd": False, "has_dyslexia": False, "has_autism": False,
+                "has_anxiety": False, "slow_processing": False, 
+                "working_memory": False, "sensory_sensitive": False,
+                "confidence_level": "medium"
+            }
+            return jsonify({
+                "redirect": url_for("onboarding"),
+                "files": session["upload_summary"],
+                "segments": len(segments),
+                "word_count": session["word_count"],
+                "ocr_used": any(s.get("ocr_used") for s in segments),
+                "errors": errors,
+            })
+    except Exception as exc:
+        print(f"✗ [UPLOAD] Error: {exc}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": f"Upload processing error: {exc}"}), 500
 
 
 @app.route("/api/add-material", methods=["POST"])

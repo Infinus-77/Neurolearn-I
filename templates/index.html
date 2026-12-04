@@ -391,7 +391,10 @@
             const response = await fetch('/upload', { method: 'POST', body: formData });
             const result = await response.json().catch(() => ({}));
             if (!response.ok) {
-                throw new Error(result.error || 'Upload failed. Please try another file.');
+                const fallbackMsg = response.status === 502
+                    ? 'Server timed out or ran low on memory (502). Try a smaller PDF or paste text.'
+                    : `Upload failed (${response.status}). Please try another file.`;
+                throw new Error(result.error || fallbackMsg);
             }
             clearInterval(uploadLoaderTimer);
             const bar = document.getElementById('upload-loader-bar');

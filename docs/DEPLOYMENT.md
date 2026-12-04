@@ -95,7 +95,7 @@ NeuroLearn is deployed on **[Render](https://render.com)** and is live at:
 | ------------------ | ----------------------------------------------------------------------------- |
 | **Runtime**        | Python                                                                        |
 | **Build Command**  | `pip install -r requirements.txt`                                             |
-| **Start Command**  | `gunicorn app:app --bind 0.0.0.0:$PORT --workers 4 --threads 2 --timeout 120` |
+| **Start Command**  | `gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 180` |
 | **Python Version** | 3.11                                                                          |
 
 4. Add all environment variables from `.env.example` in the Render dashboard → Environment tab

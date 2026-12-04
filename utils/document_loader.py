@@ -61,6 +61,8 @@ except Exception:  # pragma: no cover
 _RAPID_OCR_ENGINE = None
 _RAPID_OCR_IMPORT_ATTEMPTED = False
 _MIN_PAGE_TEXT_CHARS = 40
+_OCR_MAX_PDF_PAGES = int(os.getenv("OCR_MAX_PDF_PAGES", "8"))
+_OCR_TIME_BUDGET_SEC = float(os.getenv("OCR_TIME_BUDGET_SEC", "25"))
 _SUPPORTED_EXTENSIONS = {
     ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".pptx", ".txt", ".md",
 }
@@ -98,6 +100,8 @@ def _segment(
 def _get_rapid_ocr():
     """Lazily create the RapidOCR engine (first call downloads/loads models)."""
     global _RAPID_OCR_ENGINE, _RAPID_OCR_IMPORT_ATTEMPTED
+    if os.getenv("DISABLE_LOCAL_OCR", "0").strip() == "1":
+        return None
     if _RAPID_OCR_ENGINE is not None:
         return _RAPID_OCR_ENGINE
     if _RAPID_OCR_IMPORT_ATTEMPTED:
@@ -120,10 +124,16 @@ def _preprocess_image_bytes(image_bytes: bytes) -> bytes:
         return image_bytes
     try:
         image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        # Upscale small images so the detector has enough pixels.
+        # Keep dimensions bounded for low-RAM hosts while ensuring enough detail for OCR.
         max_dim = max(image.size)
-        if max_dim < 1400:
-            scale = 1400.0 / max_dim
+        if max_dim < 1000:
+            scale = 1200.0 / max_dim
+            image = image.resize(
+                (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+                Image.LANCZOS,
+            )
+        elif max_dim > 1800:
+            scale = 1800.0 / max_dim
             image = image.resize(
                 (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
                 Image.LANCZOS,
@@ -216,42 +226,55 @@ def _ocr_image_bytes(image_bytes: bytes, allow_vision_fallback: bool = True) -> 
 # ---------------------------------------------------------------------------
 
 def _extract_pdf(file_bytes: bytes, source_name: str) -> List[Dict[str, Any]]:
+    import time
     segments: List[Dict[str, Any]] = []
 
     if fitz is not None:
         doc = fitz.open(stream=file_bytes, filetype="pdf")
-        for page_index in range(doc.page_count):
-            page = doc.load_page(page_index)
-            text = (page.get_text("text") or "").strip()
-            ocr_used = False
-            confidence = 1.0
+        ocr_pages_used = 0
+        ocr_started = time.monotonic()
+        try:
+            for page_index in range(doc.page_count):
+                page = doc.load_page(page_index)
+                text = (page.get_text("text") or "").strip()
+                ocr_used = False
+                confidence = 1.0
 
-            if len(text) < _MIN_PAGE_TEXT_CHARS:
-                try:
-                    pix = page.get_pixmap(matrix=fitz.Matrix(2.2, 2.2), alpha=False)
-                    image_bytes = pix.tobytes("png")
-                    ocr = _ocr_image_bytes(image_bytes)
-                    if ocr.get("text"):
-                        text = ocr["text"]
-                        ocr_used = True
-                        confidence = ocr.get("confidence", 0.0)
-                    elif not text:
-                        # Keep the (tiny) digital text if OCR found nothing.
-                        text = ""
-                except Exception as exc:
-                    print(f"[PDF] OCR fallback failed on page {page_index + 1}: {exc}")
-
-            segments.append(
-                _segment(
-                    source_name,
-                    "pdf",
-                    page_index + 1,
-                    text,
-                    ocr_used=ocr_used,
-                    confidence=confidence,
+                within_budget = (
+                    ocr_pages_used < _OCR_MAX_PDF_PAGES
+                    and (time.monotonic() - ocr_started) < _OCR_TIME_BUDGET_SEC
                 )
-            )
-        doc.close()
+                if len(text) < _MIN_PAGE_TEXT_CHARS and within_budget:
+                    pix = None
+                    try:
+                        pix = page.get_pixmap(matrix=fitz.Matrix(1.6, 1.6), alpha=False)
+                        image_bytes = pix.tobytes("png")
+                        pix = None
+                        ocr = _ocr_image_bytes(image_bytes)
+                        ocr_pages_used += 1
+                        if ocr.get("text"):
+                            text = ocr["text"]
+                            ocr_used = True
+                            confidence = ocr.get("confidence", 0.0)
+                        elif not text:
+                            text = ""
+                    except Exception as exc:
+                        print(f"[PDF] OCR fallback failed on page {page_index + 1}: {exc}")
+                    finally:
+                        pix = None
+
+                segments.append(
+                    _segment(
+                        source_name,
+                        "pdf",
+                        page_index + 1,
+                        text,
+                        ocr_used=ocr_used,
+                        confidence=confidence,
+                    )
+                )
+        finally:
+            doc.close()
         return segments
 
     # PyPDF2 fallback (digital text only — no page rendering)
