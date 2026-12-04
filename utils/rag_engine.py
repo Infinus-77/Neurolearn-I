@@ -169,7 +169,8 @@ def _get_sentence_transformer():
         return _ST_MODEL
     _ST_LOAD_ATTEMPTED = True
 
-    if os.getenv("RAG_USE_SENTENCE_TRANSFORMERS", "1").strip() == "0":
+    default_st = "0" if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID")) else "1"
+    if os.getenv("RAG_USE_SENTENCE_TRANSFORMERS", default_st).strip() == "0":
         _ST_IMPORT_FAILED = True
         return None
 

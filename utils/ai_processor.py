@@ -116,7 +116,7 @@ def clean_ai_json(raw_text):
     
     return cleaned
 
-def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=None, force_openrouter=False, force_gemini=False, allow_fallback=True):
+def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=None, force_openrouter=False, force_gemini=False, allow_fallback=True, _deadline=None):
     """
     Call an OpenAI-compatible chat endpoint.
 
@@ -129,6 +129,9 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
     `allow_fallback=False` prevents recursive fallback loops.
     """
     import time
+    if _deadline is None:
+        budget_sec = float(os.getenv("LLM_TOTAL_BUDGET_SEC", "75"))
+        _deadline = time.monotonic() + max(15.0, budget_sec)
     openrouter_key, groq_key = get_ai_client()
     gemini_key = get_gemini_key()
 
@@ -204,11 +207,15 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
     else:
         effective_retries = retries
 
-    # Exponential backoff retry loop
+    # Exponential backoff retry loop (bounded by total wall-clock budget for Render's 100s proxy)
     for attempt in range(effective_retries):
+        remaining = _deadline - time.monotonic()
+        if remaining <= 4.0 and attempt > 0:
+            break
+        req_timeout = min(25.0, max(8.0, remaining - 2.0)) if remaining > 2.0 else 8.0
         try:
             print(f"Routing to {api_name} | Model: {model} | Attempt {attempt+1}/{effective_retries}")
-            response = requests.post(url, headers=headers, json=payload, timeout=35)
+            response = requests.post(url, headers=headers, json=payload, timeout=req_timeout)
             response.raise_for_status()
             data = response.json()
             content = data.get('choices', [{}])[0].get('message', {}).get('content', '')
@@ -252,6 +259,8 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
     print(f"❌ LLM EXHAUSTED after {effective_retries} retries ({api_name} | {model})")
 
     if allow_fallback and not image_data_url:
+        remaining = _deadline - time.monotonic()
+        fallback_retries = 1 if remaining < 35.0 else 2
         gemini_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
         openrouter_model = (
             os.getenv("OPENROUTER_FALLBACK_MODEL")
@@ -269,9 +278,10 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                         system_prompt,
                         user_prompt,
                         model=gemini_model,
-                        retries=2,
+                        retries=fallback_retries,
                         force_gemini=True,
                         allow_fallback=False,
+                        _deadline=_deadline,
                     )
                 except Exception as gem_exc:
                     last_error = gem_exc
@@ -285,9 +295,10 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                     system_prompt,
                     user_prompt,
                     model=openrouter_model,
-                    retries=2,
+                    retries=fallback_retries,
                     force_openrouter=True,
                     allow_fallback=False,
+                    _deadline=_deadline,
                 )
             print("⚠️ OpenRouter fallback skipped: OPENROUTER_API_KEY is not configured")
 
@@ -300,9 +311,10 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                         system_prompt,
                         user_prompt,
                         model=openrouter_model,
-                        retries=2,
+                        retries=fallback_retries,
                         force_openrouter=True,
                         allow_fallback=False,
+                        _deadline=_deadline,
                     )
                 except Exception as or_exc:
                     last_error = or_exc
@@ -313,8 +325,9 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                     system_prompt,
                     user_prompt,
                     model=groq_fallback_model,
-                    retries=2,
+                    retries=fallback_retries,
                     allow_fallback=False,
+                    _deadline=_deadline,
                 )
         else:
             # OpenRouter primary/direct: recover on Gemini -> Groq
@@ -325,9 +338,10 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                         system_prompt,
                         user_prompt,
                         model=gemini_model,
-                        retries=2,
+                        retries=fallback_retries,
                         force_gemini=True,
                         allow_fallback=False,
+                        _deadline=_deadline,
                     )
                 except Exception as gem_exc:
                     last_error = gem_exc
@@ -337,8 +351,9 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                     system_prompt,
                     user_prompt,
                     model=groq_fallback_model,
-                    retries=2,
+                    retries=fallback_retries,
                     allow_fallback=False,
+                    _deadline=_deadline,
                 )
 
     if last_error is not None:

@@ -16,47 +16,55 @@
     
     <!-- Progress Bar -->
     <div class="mb-3">
-        <div class="w-full h-3 rounded-full overflow-hidden shadow-lg" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);">
-            <div id="progress-bar" class="h-full transition-all duration-500 shadow-lg" style="width: 5%; background: linear-gradient(90deg, #FF6B6B, #FFB347, #4ECDC4); box-shadow: 0 0 10px rgba(78,205,196,0.3);"></div>
+        <div class="w-full h-3 rounded-full overflow-hidden shadow-sm" style="background: #E2E8F0; border: 1px solid #CBD5E1;">
+            <div id="progress-bar" class="h-full transition-all duration-500" style="width: 5%; background: linear-gradient(90deg, #0EA5E9, #14B8A6);"></div>
         </div>
-        <p class="text-xs font-bold mt-2 text-right" style="color: #9B96B0;"><span id="progress-percent">5</span>%</p>
+        <p class="text-xs font-bold mt-2 text-right" style="color: #475569;"><span id="progress-percent">5</span>%</p>
     </div>
 
     <!-- Status Message -->
-    <div class="glass p-8 mb-6" style="border-color: rgba(255,255,255,0.06);">
-        <p id="status-message" class="text-lg font-medium italic mb-4" style="color: #9B96B0;">Initializing pipeline...</p>
+    <div class="glass p-8 mb-6" style="border-color: #E2E8F0;">
+        <p id="status-message" class="text-lg font-medium italic mb-4" style="color: #475569;">Initializing pipeline...</p>
+        <div id="pipeline-error-actions" class="hidden flex flex-wrap items-center justify-center gap-3 mb-5">
+            <button type="button" onclick="retryPipelineNow()" class="px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer" style="background: #0F766E; color: #FFFFFF;">
+                <i class="fas fa-redo mr-2"></i>Retry
+            </button>
+            <a href="/" class="px-5 py-2.5 rounded-xl text-sm font-bold no-underline" style="background: #F1F5F9; color: #1E293B;">
+                <i class="fas fa-arrow-left mr-2"></i>Back to Upload
+            </a>
+        </div>
         
         <div class="space-y-3">
             <div class="flex items-center gap-3">
-                <div id="stage-1-icon" class="w-5 h-5 rounded-full flex items-center justify-center" style="border: 2px solid rgba(255,107,107,0.3);">
-                    <span class="text-xs">•</span>
+                <div id="stage-1-icon" class="w-7 h-7 p-1.5 rounded-full flex items-center justify-center shrink-0" style="border: 2px solid #94A3B8; color: #475569;">
+                    <i class="fas fa-circle" style="font-size: 6px;"></i>
                 </div>
-                <span id="stage-1-text" class="text-xs" style="color: #5E5877;">Analyzing uploaded content</span>
+                <span id="stage-1-text" class="text-xs font-semibold" style="color: #475569;">Analyzing uploaded content</span>
             </div>
             <div class="flex items-center gap-3">
-                <div id="stage-2-icon" class="w-5 h-5 rounded-full flex items-center justify-center" style="border: 2px solid rgba(255,255,255,0.1);">
-                    <span class="text-xs">•</span>
+                <div id="stage-2-icon" class="w-7 h-7 p-1.5 rounded-full flex items-center justify-center shrink-0" style="border: 2px solid #CBD5E1; color: #475569;">
+                    <i class="fas fa-circle" style="font-size: 6px;"></i>
                 </div>
-                <span id="stage-2-text" class="text-xs" style="color: #5E5877;">Creating learning structure</span>
+                <span id="stage-2-text" class="text-xs font-semibold" style="color: #475569;">Creating learning structure</span>
             </div>
             <div class="flex items-center gap-3">
-                <div id="stage-3-icon" class="w-5 h-5 rounded-full flex items-center justify-center" style="border: 2px solid rgba(255,255,255,0.1);">
-                    <span class="text-xs">•</span>
+                <div id="stage-3-icon" class="w-7 h-7 p-1.5 rounded-full flex items-center justify-center shrink-0" style="border: 2px solid #CBD5E1; color: #475569;">
+                    <i class="fas fa-circle" style="font-size: 6px;"></i>
                 </div>
-                <span id="stage-3-text" class="text-xs" style="color: #5E5877;">Personalizing for your profile</span>
+                <span id="stage-3-text" class="text-xs font-semibold" style="color: #475569;">Personalizing for your profile</span>
             </div>
             <div class="flex items-center gap-3">
-                <div id="stage-4-icon" class="w-5 h-5 rounded-full flex items-center justify-center" style="border: 2px solid rgba(255,255,255,0.1);">
-                    <span class="text-xs">•</span>
+                <div id="stage-4-icon" class="w-7 h-7 p-1.5 rounded-full flex items-center justify-center shrink-0" style="border: 2px solid #CBD5E1; color: #475569;">
+                    <i class="fas fa-circle" style="font-size: 6px;"></i>
                 </div>
-                <span id="stage-4-text" class="text-xs" style="color: #5E5877;">Finalizing experience</span>
+                <span id="stage-4-text" class="text-xs font-semibold" style="color: #475569;">Finalizing experience</span>
             </div>
         </div>
     </div>
 
     <!-- Motivational Quotes -->
-    <div class="mt-16 py-8 opacity-50" style="border-top: 1px solid rgba(255,255,255,0.04);">
-        <p id="quote-display" class="text-sm italic leading-relaxed px-12">
+    <div class="mt-16 py-8" style="border-top: 1px solid #E2E8F0;">
+        <p id="quote-display" class="text-sm italic leading-relaxed px-12" style="color: #475569;">
             "Education is not the learning of facts, but the training of the mind to think."
         </p>
     </div>
@@ -103,19 +111,19 @@
             const text = document.getElementById(`stage-${i}-text`);
             
             if (i < stageNum) {
-                icon.style.borderColor = '#2ED573';
-                icon.style.background = 'rgba(46,213,115,0.1)';
-                icon.innerHTML = '<i class="fas fa-check text-xs" style="color:#2ED573;"></i>';
-                text.style.color = '#2ED573';
+                icon.style.borderColor = '#15803D';
+                icon.style.background = '#DCFCE7';
+                icon.innerHTML = '<i class="fas fa-check text-xs" style="color:#15803D;"></i>';
+                text.style.color = '#15803D';
             } else if (i === stageNum && active) {
-                icon.style.borderColor = '#4ECDC4';
+                icon.style.borderColor = '#0F766E';
                 icon.classList.add('animate-pulse');
-                text.style.color = '#4ECDC4';
+                text.style.color = '#0F766E';
             } else {
-                icon.style.borderColor = 'rgba(255,255,255,0.1)';
+                icon.style.borderColor = '#CBD5E1';
                 icon.style.background = '';
                 icon.classList.remove('animate-pulse');
-                text.style.color = '#5E5877';
+                text.style.color = '#475569';
             }
         }
     }
@@ -126,8 +134,20 @@
         statusEl.textContent = message;
     }
 
+    const errorActionsEl = document.getElementById('pipeline-error-actions');
+    let autoRetriesLeft = 1;
+
+    function retryPipelineNow() {
+        autoRetriesLeft = 0;
+        statusEl.style.color = '#64748B';
+        if (errorActionsEl) errorActionsEl.classList.add('hidden');
+        initPipeline();
+    }
+
     async function initPipeline() {
         try {
+            if (errorActionsEl) errorActionsEl.classList.add('hidden');
+            statusEl.style.color = '#64748B';
             updateProgress(5, "Initializing pipeline...");
             updateStage(1, true);
             await new Promise(resolve => setTimeout(resolve, 600));
@@ -144,10 +164,21 @@
                 headers: { 'Content-Type': 'application/json' }
             });
 
-            const result = await response.json();
+            const rawBody = await response.text();
+            let result = null;
+            try {
+                result = rawBody ? JSON.parse(rawBody) : null;
+            } catch (_parseErr) {
+                const looksLikeHtml = /^\s*</.test(rawBody || '');
+                throw new Error(
+                    looksLikeHtml
+                        ? `Server returned HTTP ${response.status} (HTML instead of JSON — worker may have timed out or run out of memory).`
+                        : `Unexpected server response (HTTP ${response.status}).`
+                );
+            }
 
-            if (!response.ok) {
-                throw new Error(result.error || 'Pipeline initialization failed');
+            if (!response.ok || !result || result.success === false) {
+                throw new Error((result && result.error) || `Pipeline initialization failed (HTTP ${response.status})`);
             }
 
             updateProgress(65, "Personalizing content for your profile...");
@@ -162,18 +193,23 @@
 
             updateProgress(100, "✓ Launching your learning experience...");
             updateStage(4, false);
-            
-            progressEl.style.boxShadow = '0 0 20px rgba(46, 213, 115, 0.4)';
+
             await new Promise(resolve => setTimeout(resolve, 1200));
 
             window.location.href = '/chapters';
 
         } catch (error) {
             console.error("Pipeline initialization error:", error);
-            updateProgress(0, `❌ Error: ${error.message}`);
-            statusEl.style.color = '#FF4757';
-            await new Promise(resolve => setTimeout(resolve, 3000));
-            initPipeline();
+            updateProgress(0, `Error: ${error.message}`);
+            statusEl.style.color = '#DC2626';
+            if (autoRetriesLeft > 0) {
+                autoRetriesLeft -= 1;
+                statusEl.textContent = `Retrying automatically... (${error.message})`;
+                await new Promise(resolve => setTimeout(resolve, 2500));
+                initPipeline();
+                return;
+            }
+            if (errorActionsEl) errorActionsEl.classList.remove('hidden');
         }
     }
 

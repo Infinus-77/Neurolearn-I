@@ -3105,6 +3105,21 @@ def dna_card(topic_id):
 # Study Battle feature removed per user request.
 
 
+@app.errorhandler(Exception)
+def handle_api_exception(exc):
+    """Ensure /api/* routes always return JSON instead of HTML error pages."""
+    from werkzeug.exceptions import HTTPException
+    if request.path.startswith("/api/"):
+        if isinstance(exc, HTTPException):
+            return jsonify({"success": False, "error": exc.description or exc.name}), exc.code
+        import traceback
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(exc) or "Internal server error"}), 500
+    if isinstance(exc, HTTPException):
+        return exc
+    raise exc
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8000, debug=True)
 
