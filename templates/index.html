@@ -49,7 +49,7 @@
                     <div class="text-6xl mb-4" style="color: #10B981;"><i class="fas fa-check-circle animate-pop"></i></div>
                     <h3 id="filename-display" class="text-2xl font-black mb-2" style="color: #1E293B;">filename.pdf</h3>
                     <p id="word-count-display" class="mb-6 italic text-base font-bold" style="color: #64748B;">~1,250 words detected</p>
-                    <button onclick="submitUpload()" class="btn-primary btn-big px-12 py-5 text-xl">
+                    <button id="start-upload-btn" onclick="submitUpload(this)" class="btn-primary btn-big px-12 py-5 text-xl">
                         START LEVEL PATH →
                     </button>
                 </div>
@@ -60,7 +60,7 @@
                               placeholder="Paste your educational text or chapter here..."></textarea>
                     <div class="flex justify-between items-center">
                         <button onclick="togglePaste()" class="font-bold text-sm" style="color: #64748B;">← Upload File instead</button>
-                        <button onclick="submitText()" class="btn-primary">GENERATE LESSON →</button>
+                        <button id="submit-text-btn" onclick="submitText(this)" class="btn-primary">GENERATE LESSON →</button>
                     </div>
                 </div>
             </div>
@@ -148,7 +148,7 @@
                     <div class="text-6xl mb-4" style="color: #10B981;"><i class="fas fa-check-circle animate-pop"></i></div>
                     <h3 id="filename-display" class="text-2xl font-black mb-2" style="color: #1E293B;">filename.pdf</h3>
                     <p id="word-count-display" class="mb-6 italic text-base font-bold" style="color: #64748B;">~1,250 words detected</p>
-                    <button onclick="submitUpload()" class="btn-primary btn-big px-12 py-5 text-xl">
+                    <button id="start-upload-btn" onclick="submitUpload(this)" class="btn-primary btn-big px-12 py-5 text-xl">
                         START LEVEL PATH →
                     </button>
                 </div>
@@ -159,7 +159,7 @@
                               placeholder="Paste your educational text or chapter here..."></textarea>
                     <div class="flex justify-between items-center">
                         <button onclick="togglePaste()" class="font-bold text-sm" style="color: #64748B;">← Upload File instead</button>
-                        <button onclick="submitText()" class="btn-primary">ANALYZE TEXT →</button>
+                        <button id="submit-text-btn" onclick="submitText(this)" class="btn-primary">ANALYZE TEXT →</button>
                     </div>
                 </div>
             </div>
@@ -189,6 +189,23 @@
             <h4 class="font-bold text-lg mb-1 font-heading" style="color: var(--indigo);">AI Synthesized</h4>
             <p class="text-sm" style="color: var(--text-secondary);">Instant custom curricula and games.</p>
         </div>
+    </div>
+</div>
+
+<!-- Lesson Preparation Loader Overlay -->
+<div id="upload-loader" class="fixed inset-0 z-[1500] hidden items-center justify-center p-4" role="status" aria-live="polite"
+     style="background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(6px);">
+    <div class="w-full max-w-md p-8 text-center rounded-3xl shadow-2xl" style="background: #FFFFFF; border: 1px solid #E2E8F0;">
+        <div class="w-16 h-16 mx-auto mb-5 rounded-full flex items-center justify-center relative" style="background: #ECFDF5;">
+            <div class="absolute inset-0 rounded-full animate-spin" style="border: 3px solid #D1FAE5; border-top-color: #10B981;"></div>
+            <span class="text-2xl">📚</span>
+        </div>
+        <h3 id="upload-loader-title" class="text-2xl font-black font-heading mb-2" style="color: #1E293B;">Preparing Your Lesson...</h3>
+        <p id="upload-loader-subtitle" class="text-sm font-bold mb-6" style="color: #475569;">Reading your material and extracting key concepts...</p>
+        <div class="w-full h-3 rounded-full overflow-hidden mb-3" style="background: #E2E8F0;">
+            <div id="upload-loader-bar" class="h-full transition-all duration-300" style="width: 12%; background: #10B981;"></div>
+        </div>
+        <p id="upload-loader-step" class="text-xs font-extrabold uppercase tracking-wider" style="color: #047857;">Step 1 of 3 • Reading uploaded files</p>
     </div>
 </div>
 
@@ -297,7 +314,59 @@
         document.getElementById('paste-input-section').classList.toggle('hidden');
     }
 
-    async function submitUpload() {
+    let uploadLoaderTimer = null;
+
+    function showUploadLoader(mode) {
+        const overlay = document.getElementById('upload-loader');
+        const title = document.getElementById('upload-loader-title');
+        const subtitle = document.getElementById('upload-loader-subtitle');
+        const bar = document.getElementById('upload-loader-bar');
+        const step = document.getElementById('upload-loader-step');
+        if (!overlay) return;
+
+        overlay.classList.remove('hidden');
+        overlay.classList.add('flex');
+        if (title) title.textContent = 'Preparing Your Lesson...';
+        if (subtitle) {
+            subtitle.textContent = mode === 'text'
+                ? 'Analyzing your notes and setting up your learning path...'
+                : 'Reading files, running OCR where needed, and preparing your lesson...';
+        }
+        if (bar) bar.style.width = '18%';
+        if (step) {
+            step.textContent = mode === 'text'
+                ? 'Step 1 of 2 • Processing typed notes'
+                : 'Step 1 of 3 • Extracting text & OCR';
+        }
+
+        let pct = 18;
+        clearInterval(uploadLoaderTimer);
+        uploadLoaderTimer = setInterval(() => {
+            if (pct < 88) {
+                pct += Math.max(2, Math.floor((90 - pct) * 0.16));
+                if (pct > 88) pct = 88;
+                if (bar) bar.style.width = pct + '%';
+                if (step) {
+                    if (pct >= 65) step.textContent = 'Almost ready • Opening onboarding setup';
+                    else if (pct >= 40) step.textContent = mode === 'text'
+                        ? 'Step 2 of 2 • Saving notes to your session'
+                        : 'Step 2 of 3 • Organizing extracted content';
+                }
+            }
+        }, 450);
+    }
+
+    function hideUploadLoader() {
+        clearInterval(uploadLoaderTimer);
+        uploadLoaderTimer = null;
+        const overlay = document.getElementById('upload-loader');
+        if (overlay) {
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+    }
+
+    async function submitUpload(btn) {
         if (!uploadedFiles.length) return;
         if (!selectedUserType) {
             alert('Please select whether you are a Student or Parent first.');
@@ -310,23 +379,45 @@
         formData.append('content_type', 'file');
 
         const status = document.getElementById('word-count-display');
-        status.textContent = 'Reading files, running OCR where needed, and preparing your lesson…';
-
-        const response = await fetch('/upload', { method: 'POST', body: formData });
-        const result = await response.json();
-        if (!response.ok) {
-            status.textContent = result.error || 'Upload failed. Please try another file.';
-            return;
+        const originalBtnHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> PREPARING LESSON...';
         }
-        const ocrCount = (result.files || []).filter(f => f.ocr_used).length;
-        status.textContent = `${result.segments} segment(s) • ${result.word_count.toLocaleString()} words extracted${ocrCount ? ` • OCR used on ${ocrCount} page(s)` : ''}`;
-        setTimeout(() => {
-            if (result.redirect) window.location.href = result.redirect;
-        }, 900);
+        status.textContent = 'Reading files, running OCR where needed, and preparing your lesson…';
+        showUploadLoader('file');
+
+        try {
+            const response = await fetch('/upload', { method: 'POST', body: formData });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(result.error || 'Upload failed. Please try another file.');
+            }
+            clearInterval(uploadLoaderTimer);
+            const bar = document.getElementById('upload-loader-bar');
+            const step = document.getElementById('upload-loader-step');
+            const subtitle = document.getElementById('upload-loader-subtitle');
+            if (bar) bar.style.width = '100%';
+            const ocrCount = (result.files || []).filter(f => f.ocr_used).length;
+            const summaryText = `${result.segments} segment(s) • ${result.word_count.toLocaleString()} words extracted${ocrCount ? ` • OCR used on ${ocrCount} page(s)` : ''}`;
+            status.textContent = summaryText;
+            if (subtitle) subtitle.textContent = summaryText;
+            if (step) step.textContent = 'Ready • Redirecting...';
+            setTimeout(() => {
+                if (result.redirect) window.location.href = result.redirect;
+            }, 500);
+        } catch (err) {
+            hideUploadLoader();
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalBtnHtml;
+            }
+            status.textContent = err.message || 'Upload failed. Please try again.';
+        }
     }
 
-    async function submitText() {
-        const text = document.getElementById('text-input').value;
+    async function submitText(btn) {
+        const text = document.getElementById('text-input').value.trim();
         if (!text) return;
         if (!selectedUserType) {
             alert('Please select whether you are a Student or Parent first.');
@@ -338,9 +429,33 @@
         formData.append('user_type', selectedUserType);
         formData.append('content_type', 'text');
 
-        const response = await fetch('/upload', { method: 'POST', body: formData });
-        const result = await response.json();
-        if (result.redirect) window.location.href = result.redirect;
+        const originalBtnHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> PREPARING LESSON...';
+        }
+        showUploadLoader('text');
+
+        try {
+            const response = await fetch('/upload', { method: 'POST', body: formData });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(result.error || 'Could not process text. Please try again.');
+            }
+            clearInterval(uploadLoaderTimer);
+            const bar = document.getElementById('upload-loader-bar');
+            const step = document.getElementById('upload-loader-step');
+            if (bar) bar.style.width = '100%';
+            if (step) step.textContent = 'Ready • Redirecting...';
+            if (result.redirect) window.location.href = result.redirect;
+        } catch (err) {
+            hideUploadLoader();
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalBtnHtml;
+            }
+            alert(err.message || 'Failed to prepare lesson. Please try again.');
+        }
     }
 
 </script>
