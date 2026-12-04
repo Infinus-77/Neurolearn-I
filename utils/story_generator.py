@@ -8,6 +8,7 @@ import os
 import json
 import base64
 import re
+import requests
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -208,9 +209,85 @@ Panel sizes must follow this pattern for the asymmetric bento grid:
         }
 
 
+def _generate_manga_image_hf(manga_prompt, negative, panel_number=1):
+    """
+    Generate a manga-style image via Hugging Face Inference Providers router.
+    Supports both provider-specific routes (e.g. fal-ai for FLUX.1-schnell)
+    and hf-inference models (e.g. stabilityai/stable-diffusion-3-medium-diffusers).
+    Returns base64 string or None.
+    """
+    import time
+
+    hf_key = (os.getenv("HUGGINGFACE_API_KEY") or "").strip()
+    if not hf_key:
+        return None
+
+    primary_model = (os.getenv("HF_IMAGE_MODEL") or "black-forest-labs/FLUX.1-schnell").strip()
+    routes = []
+    if "flux" in primary_model.lower() and "schnell" in primary_model.lower():
+        routes.append((
+            "fal-ai/flux/schnell",
+            "https://router.huggingface.co/fal-ai/fal-ai/flux/schnell",
+            {"prompt": manga_prompt, "image_size": "square", "num_inference_steps": 4, "seed": panel_number},
+        ))
+    else:
+        routes.append((
+            primary_model,
+            f"https://router.huggingface.co/hf-inference/models/{primary_model}",
+            {"inputs": manga_prompt, "parameters": {"width": 512, "height": 512, "negative_prompt": negative, "seed": panel_number}},
+        ))
+
+    sd3_model = "stabilityai/stable-diffusion-3-medium-diffusers"
+    if primary_model != sd3_model:
+        routes.append((
+            sd3_model,
+            f"https://router.huggingface.co/hf-inference/models/{sd3_model}",
+            {"inputs": manga_prompt, "parameters": {"width": 512, "height": 512, "negative_prompt": negative, "seed": panel_number}},
+        ))
+
+    headers = {
+        "Authorization": f"Bearer {hf_key}",
+        "Content-Type": "application/json",
+    }
+
+    for label, url, payload in routes:
+        for attempt in range(2):
+            try:
+                print(f"🎨 [IMAGE-GEN] Generating panel {panel_number} via Hugging Face ({label})...")
+                resp = requests.post(url, headers=headers, json=payload, timeout=60)
+                if resp.status_code == 503 and attempt == 0:
+                    try:
+                        wait_s = min(15, float(resp.json().get("estimated_time", 5)))
+                    except Exception:
+                        wait_s = 5
+                    print(f"⏳ [IMAGE-GEN] HF model loading; retrying in {wait_s}s...")
+                    time.sleep(wait_s)
+                    continue
+                if resp.status_code == 200:
+                    ctype = resp.headers.get("Content-Type", "")
+                    if "application/json" in ctype:
+                        data = resp.json()
+                        images = data.get("images") or []
+                        if images and isinstance(images[0], dict) and images[0].get("url"):
+                            img_resp = requests.get(images[0]["url"], timeout=30)
+                            if img_resp.status_code == 200 and len(img_resp.content) > 1000:
+                                print(f"✓ [IMAGE-GEN] Panel {panel_number} generated via HF ({label}, {len(img_resp.content)} bytes)")
+                                return base64.b64encode(img_resp.content).decode("utf-8")
+                    elif len(resp.content) > 1000:
+                        print(f"✓ [IMAGE-GEN] Panel {panel_number} generated via HF ({label}, {len(resp.content)} bytes)")
+                        return base64.b64encode(resp.content).decode("utf-8")
+                print(f"⚠️ [IMAGE-GEN] HF ({label}) HTTP {resp.status_code}: {resp.text[:200]}")
+                break
+            except Exception as exc:
+                print(f"⚠️ [IMAGE-GEN] HF ({label}) error for panel {panel_number}: {exc}")
+                break
+    return None
+
+
 def generate_manga_image(scene_description, panel_number=1):
     """
-    Generate a manga-style image using Pollinations.ai — completely free, no API key needed.
+    Generate a manga-style image via Hugging Face Inference Router when
+    HUGGINGFACE_API_KEY is configured, falling back to Pollinations.ai.
     Returns base64-encoded image data.
     """
     import urllib.parse, urllib.request
@@ -223,10 +300,15 @@ def generate_manga_image(scene_description, panel_number=1):
     )
     negative = "text, words, letters, watermark, blurry, low quality, realistic photo, 3d render"
 
+    # 1. Primary: Hugging Face Inference Router
+    hf_b64 = _generate_manga_image_hf(manga_prompt, negative, panel_number=panel_number)
+    if hf_b64:
+        return hf_b64
+
+    # 2. Fallback: Pollinations free image endpoint
     encoded_prompt   = urllib.parse.quote(manga_prompt)
     encoded_negative = urllib.parse.quote(negative)
 
-    # Pollinations free image endpoint — returns a PNG directly
     url = (
         f"https://image.pollinations.ai/prompt/{encoded_prompt}"
         f"?width=512&height=512&nologo=true&negative={encoded_negative}"
@@ -234,7 +316,7 @@ def generate_manga_image(scene_description, panel_number=1):
     )
 
     try:
-        print(f"🎨 [IMAGE-GEN] Generating manga image for panel {panel_number} via Pollinations...")
+        print(f"🎨 [IMAGE-GEN] Generating manga image for panel {panel_number} via Pollinations fallback...")
         req = urllib.request.Request(url, headers={"User-Agent": "NeuroLearnAI/1.0"})
         with urllib.request.urlopen(req, timeout=60) as resp:
             image_bytes = resp.read()
