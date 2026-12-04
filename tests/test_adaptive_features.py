@@ -325,6 +325,8 @@ class TestProviderFallback(unittest.TestCase):
         responses = [self.FakeResponse(400), self.FakeResponse(200, "fallback answer")]
         with patch.object(
             ai_processor, "get_ai_client", return_value=("test-openrouter-key", "test-groq-key")
+        ), patch.object(
+            ai_processor, "get_gemini_key", return_value=None
         ), patch.object(ai_processor.requests, "post", side_effect=responses) as fake_post:
             result = ai_processor.call_llm(
                 "Return JSON.", "Generate something.", model="openai/gpt-oss-20b", retries=1
@@ -336,6 +338,43 @@ class TestProviderFallback(unittest.TestCase):
         second_url = fake_post.call_args_list[1].args[0]
         self.assertIn("api.groq.com", first_url)
         self.assertIn("openrouter.ai", second_url)
+
+    def test_groq_failure_falls_back_to_gemini_first(self):
+        responses = [self.FakeResponse(400), self.FakeResponse(200, "gemini answer")]
+        with patch.object(
+            ai_processor, "get_ai_client", return_value=("test-openrouter-key", "test-groq-key")
+        ), patch.object(
+            ai_processor, "get_gemini_key", return_value="test-gemini-key"
+        ), patch.object(ai_processor.requests, "post", side_effect=responses) as fake_post:
+            result = ai_processor.call_llm(
+                "Return JSON.", "Generate something.", model="openai/gpt-oss-20b", retries=1
+            )
+
+        self.assertEqual(result, "gemini answer")
+        self.assertEqual(fake_post.call_count, 2)
+        self.assertIn("api.groq.com", fake_post.call_args_list[0].args[0])
+        self.assertIn("generativelanguage.googleapis.com", fake_post.call_args_list[1].args[0])
+
+    def test_groq_and_gemini_failure_falls_back_to_openrouter(self):
+        responses = [
+            self.FakeResponse(400),
+            self.FakeResponse(400),
+            self.FakeResponse(200, "openrouter answer"),
+        ]
+        with patch.object(
+            ai_processor, "get_ai_client", return_value=("test-openrouter-key", "test-groq-key")
+        ), patch.object(
+            ai_processor, "get_gemini_key", return_value="test-gemini-key"
+        ), patch.object(ai_processor.requests, "post", side_effect=responses) as fake_post:
+            result = ai_processor.call_llm(
+                "Return JSON.", "Generate something.", model="openai/gpt-oss-20b", retries=1
+            )
+
+        self.assertEqual(result, "openrouter answer")
+        self.assertEqual(fake_post.call_count, 3)
+        self.assertIn("api.groq.com", fake_post.call_args_list[0].args[0])
+        self.assertIn("generativelanguage.googleapis.com", fake_post.call_args_list[1].args[0])
+        self.assertIn("openrouter.ai", fake_post.call_args_list[2].args[0])
 
 
 class TestRAGKnowledgeBase(unittest.TestCase):

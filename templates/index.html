@@ -48,10 +48,16 @@
                 <div id="upload-success" class="hidden">
                     <div class="text-6xl mb-4" style="color: #10B981;"><i class="fas fa-check-circle animate-pop"></i></div>
                     <h3 id="filename-display" class="text-2xl font-black mb-2" style="color: #1E293B;">filename.pdf</h3>
-                    <p id="word-count-display" class="mb-6 italic text-base font-bold" style="color: #64748B;">~1,250 words detected</p>
-                    <button id="start-upload-btn" onclick="submitUpload(this)" class="btn-primary btn-big px-12 py-5 text-xl">
-                        START LEVEL PATH →
-                    </button>
+                    <p id="word-count-display" class="mb-4 italic text-base font-bold" style="color: #64748B;">~1,250 words detected</p>
+                    <div id="attached-files-list" class="flex flex-wrap items-center justify-center gap-2 mb-6"></div>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button id="start-upload-btn" onclick="submitUpload(this)" class="btn-primary btn-big px-12 py-5 text-xl">
+                            START LEVEL PATH →
+                        </button>
+                        <button type="button" onclick="clearUploadedFiles()" class="px-6 py-4 rounded-xl font-bold text-base transition cursor-pointer" style="background: #FEF2F2; color: #991B1B;">
+                            <i class="fas fa-times-circle mr-2"></i>Remove File
+                        </button>
+                    </div>
                 </div>
 
                 <div id="paste-input-section" class="hidden mt-8 w-full">
@@ -147,10 +153,16 @@
                 <div id="upload-success" class="hidden">
                     <div class="text-6xl mb-4" style="color: #10B981;"><i class="fas fa-check-circle animate-pop"></i></div>
                     <h3 id="filename-display" class="text-2xl font-black mb-2" style="color: #1E293B;">filename.pdf</h3>
-                    <p id="word-count-display" class="mb-6 italic text-base font-bold" style="color: #64748B;">~1,250 words detected</p>
-                    <button id="start-upload-btn" onclick="submitUpload(this)" class="btn-primary btn-big px-12 py-5 text-xl">
-                        START LEVEL PATH →
-                    </button>
+                    <p id="word-count-display" class="mb-4 italic text-base font-bold" style="color: #64748B;">~1,250 words detected</p>
+                    <div id="attached-files-list" class="flex flex-wrap items-center justify-center gap-2 mb-6"></div>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button id="start-upload-btn" onclick="submitUpload(this)" class="btn-primary btn-big px-12 py-5 text-xl">
+                            START LEVEL PATH →
+                        </button>
+                        <button type="button" onclick="clearUploadedFiles()" class="px-6 py-4 rounded-xl font-bold text-base transition cursor-pointer" style="background: #FEF2F2; color: #991B1B;">
+                            <i class="fas fa-times-circle mr-2"></i>Remove File
+                        </button>
+                    </div>
                 </div>
 
                 <div id="paste-input-section" class="hidden mt-8 w-full">
@@ -297,16 +309,93 @@
     function handleFiles(files) {
         if (!files || files.length === 0) return;
         uploadedFiles = Array.from(files);
-        
-        document.getElementById('upload-idle').classList.add('hidden');
-        document.getElementById('upload-success').classList.remove('hidden');
-        document.getElementById('filename-display').textContent = uploadedFiles.map(f => f.name).join(', ');
-        
-        const totalBytes = uploadedFiles.reduce((sum, f) => sum + f.size, 0);
-        const wordCount = Math.floor(totalBytes / 5);
-        const imageCount = uploadedFiles.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).length;
-        const ocrNote = imageCount ? ` • ${imageCount} image file(s) will use OCR` : '';
-        document.getElementById('word-count-display').textContent = `~${wordCount.toLocaleString()} words detected${ocrNote}`;
+        renderAttachedFiles();
+    }
+
+    function renderAttachedFiles() {
+        const idleEl = document.getElementById('upload-idle');
+        const successEl = document.getElementById('upload-success');
+        const filenameEl = document.getElementById('filename-display');
+        const wordCountEl = document.getElementById('word-count-display');
+        const listEl = document.getElementById('attached-files-list');
+
+        if (!uploadedFiles.length) {
+            clearUploadedFiles();
+            return;
+        }
+
+        if (idleEl) idleEl.classList.add('hidden');
+        if (successEl) successEl.classList.remove('hidden');
+
+        if (filenameEl) {
+            filenameEl.textContent = uploadedFiles.length === 1
+                ? uploadedFiles[0].name
+                : `${uploadedFiles.length} files attached`;
+        }
+
+        if (wordCountEl) {
+            const totalBytes = uploadedFiles.reduce((sum, f) => sum + f.size, 0);
+            const wordCount = Math.floor(totalBytes / 5);
+            const imageCount = uploadedFiles.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).length;
+            const ocrNote = imageCount ? ` • ${imageCount} image file(s) will use OCR` : '';
+            wordCountEl.textContent = `~${wordCount.toLocaleString()} words detected${ocrNote}`;
+        }
+
+        if (listEl) {
+            listEl.innerHTML = '';
+            uploadedFiles.forEach((file, idx) => {
+                const chip = document.createElement('div');
+                chip.className = 'inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-bold';
+                chip.style.background = '#F1F5F9';
+                chip.style.color = '#1E293B';
+
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-file-alt';
+                icon.style.color = '#0369A1';
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'max-w-[220px] truncate';
+                nameSpan.title = file.name;
+                nameSpan.textContent = file.name;
+
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'ml-1 px-1.5 py-0.5 rounded-lg text-xs font-black transition cursor-pointer';
+                removeBtn.style.background = '#FEE2E2';
+                removeBtn.style.color = '#991B1B';
+                removeBtn.setAttribute('aria-label', `Remove ${file.name}`);
+                removeBtn.title = `Remove ${file.name}`;
+                removeBtn.textContent = '×';
+                removeBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    removeAttachedFile(idx);
+                };
+
+                chip.appendChild(icon);
+                chip.appendChild(nameSpan);
+                chip.appendChild(removeBtn);
+                listEl.appendChild(chip);
+            });
+        }
+    }
+
+    function removeAttachedFile(index) {
+        uploadedFiles = uploadedFiles.filter((_, idx) => idx !== index);
+        const fileInput = document.getElementById('file-input');
+        if (fileInput) fileInput.value = '';
+        renderAttachedFiles();
+    }
+
+    function clearUploadedFiles() {
+        uploadedFiles = [];
+        const fileInput = document.getElementById('file-input');
+        if (fileInput) fileInput.value = '';
+        const listEl = document.getElementById('attached-files-list');
+        if (listEl) listEl.innerHTML = '';
+        const successEl = document.getElementById('upload-success');
+        const idleEl = document.getElementById('upload-idle');
+        if (successEl) successEl.classList.add('hidden');
+        if (idleEl) idleEl.classList.remove('hidden');
     }
 
     function togglePaste() {

@@ -18,6 +18,10 @@ def get_ai_client():
     groq_key = os.getenv("GROQ_API_KEY")
     return openrouter_key, groq_key
 
+
+def get_gemini_key():
+    return (os.getenv("GEMINI_API_KEY") or "").strip() or None
+
 def clean_ai_json(raw_text):
     """Deep-clean AI responses for JSON parsing."""
     if not raw_text: 
@@ -112,7 +116,7 @@ def clean_ai_json(raw_text):
     
     return cleaned
 
-def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=None, force_openrouter=False, allow_fallback=True):
+def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=None, force_openrouter=False, force_gemini=False, allow_fallback=True):
     """
     Call an OpenAI-compatible chat endpoint.
 
@@ -120,24 +124,40 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
     OpenRouter route so a vision-capable model can be selected with
     VISION_OCR_MODEL, while all existing text-only calls behave exactly as before.
 
-    Text-only calls fall back in both directions: Groq -> OpenRouter and
-    OpenRouter -> Groq. `allow_fallback=False` prevents recursive fallback loops.
+    Fallback order for text-only calls:
+        Groq -> Gemini -> OpenRouter
+    `allow_fallback=False` prevents recursive fallback loops.
     """
     import time
     openrouter_key, groq_key = get_ai_client()
-    
+    gemini_key = get_gemini_key()
+
     # 1. MODEL ROUTING LOGIC
-    # Groq now hosts namespaced models (meta-llama/, openai/, moonshotai/, qwen/)
-    # Rule: route to Groq if model is bare (no "/") OR starts with a known Groq provider prefix
+    # Groq hosts bare models and namespaced models under known prefixes.
     GROQ_NAMESPACED_PREFIXES = ("meta-llama/", "openai/", "moonshotai/", "qwen/", "groq/", "canopylabs/")
-    is_groq = bool(model) and ("/" not in model or model.startswith(GROQ_NAMESPACED_PREFIXES))
+    is_gemini = bool(force_gemini) or (bool(model) and model.lower().startswith(("gemini-", "models/gemini-")))
+    is_groq = (
+        not is_gemini
+        and not force_openrouter
+        and not image_data_url
+        and bool(model)
+        and ("/" not in model or model.startswith(GROQ_NAMESPACED_PREFIXES))
+    )
+
     if image_data_url or force_openrouter:
         is_groq = False
-    
+        is_gemini = False
+
     if is_groq:
         url = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/") + "/chat/completions"
         headers = {"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"}
         api_name = "Groq"
+    elif is_gemini:
+        url = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/") + "/chat/completions"
+        headers = {"Authorization": f"Bearer {gemini_key}", "Content-Type": "application/json"}
+        api_name = "Gemini"
+        if not model:
+            model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     else:
         url = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/") + "/chat/completions"
         headers = {
@@ -172,18 +192,23 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
         payload["response_format"] = {"type": "json_object"}
 
     last_error = None
-    
+
+    # Skip wasting retries if the active provider has no key configured, and cap primary
+    # retries when fallbacks are available so Render's 100s proxy timeout is never hit.
+    active_key = groq_key if is_groq else (gemini_key if is_gemini else openrouter_key)
+    has_other_provider = bool(gemini_key or openrouter_key) if is_groq else bool(groq_key or openrouter_key or gemini_key)
+    if not active_key and allow_fallback:
+        effective_retries = 0
+    elif allow_fallback and has_other_provider:
+        effective_retries = min(retries, 2)
+    else:
+        effective_retries = retries
+
     # Exponential backoff retry loop
-    for attempt in range(retries):
+    for attempt in range(effective_retries):
         try:
-            print(f"Routing to {api_name} | Model: {model} | Attempt {attempt+1}/{retries}")
-            response = requests.post(url, headers=headers, json=payload, timeout=60)
-            
-            # Explicitly catch rate limits before anything else
-            if response.status_code == 429:
-                delay = (2 ** attempt) + 1.5
-                print(f"⚠️ RATE LIMIT 429 from {api_name}. Retrying in {delay} seconds...")
-                time.sleep(delay)
+            print(f"Routing to {api_name} | Model: {model} | Attempt {attempt+1}/{effective_retries}")
+            response = requests.post(url, headers=headers, json=payload, timeout=35)
             response.raise_for_status()
             data = response.json()
             content = data.get('choices', [{}])[0].get('message', {}).get('content', '')
@@ -210,51 +235,111 @@ def call_llm(system_prompt, user_prompt, model=None, retries=5, image_data_url=N
                     else:
                         payload["model"] = "openai/gpt-oss-20b"
                     print(f"🔄 Rotating to Groq backup model: {payload['model']}")
-                    
-                delay = (2 ** attempt) + 1.5
-                print(f"🔄 Retrying {api_name} in {delay}s...")
-                time.sleep(delay)
+                if attempt + 1 < effective_retries:
+                    delay = min(3.5, (2 ** attempt) + 0.5)
+                    print(f"🔄 Retrying {api_name} in {delay}s...")
+                    time.sleep(delay)
                 continue
             break # Break on 400 Bad Request
             
         except Exception as e:
             last_error = e
             print(f"CRITICAL LLM ERROR ({api_name} | {payload['model']}): {str(e)}")
-            time.sleep(1)
+            if attempt + 1 < effective_retries:
+                time.sleep(1)
             continue
             
-    print(f"❌ LLM EXHAUSTED after {retries} retries ({api_name} | {model})")
+    print(f"❌ LLM EXHAUSTED after {effective_retries} retries ({api_name} | {model})")
 
-    if allow_fallback:
+    if allow_fallback and not image_data_url:
+        gemini_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+        openrouter_model = (
+            os.getenv("OPENROUTER_FALLBACK_MODEL")
+            or os.getenv("PRIMARY_MODEL")
+            or "openrouter/free"
+        )
+        groq_fallback_model = os.getenv("FALLBACK_MODEL", "openai/gpt-oss-20b")
+
         if is_groq:
-            # Groq is primary; use OpenRouter when Groq is rate-limited or down.
-            fallback_model = (
-                os.getenv("OPENROUTER_FALLBACK_MODEL")
-                or os.getenv("PRIMARY_MODEL")
-                or "openrouter/free"
-            )
+            # Chain: Groq -> Gemini -> OpenRouter
+            if gemini_key:
+                try:
+                    print(f"FALLING BACK TO GEMINI | Model: {gemini_model}")
+                    return call_llm(
+                        system_prompt,
+                        user_prompt,
+                        model=gemini_model,
+                        retries=2,
+                        force_gemini=True,
+                        allow_fallback=False,
+                    )
+                except Exception as gem_exc:
+                    last_error = gem_exc
+                    print(f"⚠️ Gemini fallback failed: {gem_exc}")
+            else:
+                print("⚠️ Gemini fallback skipped: GEMINI_API_KEY is not configured")
+
             if openrouter_key:
-                print(f"FALLING BACK TO OPENROUTER | Model: {fallback_model}")
+                print(f"FALLING BACK TO OPENROUTER | Model: {openrouter_model}")
                 return call_llm(
                     system_prompt,
                     user_prompt,
-                    model=fallback_model,
+                    model=openrouter_model,
                     retries=2,
                     force_openrouter=True,
                     allow_fallback=False,
                 )
             print("⚠️ OpenRouter fallback skipped: OPENROUTER_API_KEY is not configured")
-        elif not image_data_url:
-            # OpenRouter is already the fallback route; recover on Groq if needed.
-            fallback = os.getenv("FALLBACK_MODEL", "openai/gpt-oss-20b")
-            print(f"FALLING BACK TO GROQ | Model: {fallback}")
-            return call_llm(
-                system_prompt,
-                user_prompt,
-                model=fallback,
-                retries=2,
-                allow_fallback=False,
-            )
+
+        elif is_gemini:
+            # Chain from Gemini: OpenRouter -> Groq
+            if openrouter_key:
+                try:
+                    print(f"FALLING BACK TO OPENROUTER | Model: {openrouter_model}")
+                    return call_llm(
+                        system_prompt,
+                        user_prompt,
+                        model=openrouter_model,
+                        retries=2,
+                        force_openrouter=True,
+                        allow_fallback=False,
+                    )
+                except Exception as or_exc:
+                    last_error = or_exc
+                    print(f"⚠️ OpenRouter fallback failed: {or_exc}")
+            if groq_key:
+                print(f"FALLING BACK TO GROQ | Model: {groq_fallback_model}")
+                return call_llm(
+                    system_prompt,
+                    user_prompt,
+                    model=groq_fallback_model,
+                    retries=2,
+                    allow_fallback=False,
+                )
+        else:
+            # OpenRouter primary/direct: recover on Gemini -> Groq
+            if gemini_key:
+                try:
+                    print(f"FALLING BACK TO GEMINI | Model: {gemini_model}")
+                    return call_llm(
+                        system_prompt,
+                        user_prompt,
+                        model=gemini_model,
+                        retries=2,
+                        force_gemini=True,
+                        allow_fallback=False,
+                    )
+                except Exception as gem_exc:
+                    last_error = gem_exc
+            if groq_key:
+                print(f"FALLING BACK TO GROQ | Model: {groq_fallback_model}")
+                return call_llm(
+                    system_prompt,
+                    user_prompt,
+                    model=groq_fallback_model,
+                    retries=2,
+                    allow_fallback=False,
+                )
 
     if last_error is not None:
         raise last_error

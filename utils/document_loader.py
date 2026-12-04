@@ -61,8 +61,8 @@ except Exception:  # pragma: no cover
 _RAPID_OCR_ENGINE = None
 _RAPID_OCR_IMPORT_ATTEMPTED = False
 _MIN_PAGE_TEXT_CHARS = 40
-_OCR_MAX_PDF_PAGES = int(os.getenv("OCR_MAX_PDF_PAGES", "8"))
-_OCR_TIME_BUDGET_SEC = float(os.getenv("OCR_TIME_BUDGET_SEC", "25"))
+_OCR_MAX_PDF_PAGES = int(os.getenv("OCR_MAX_PDF_PAGES", "20"))
+_OCR_TIME_BUDGET_SEC = float(os.getenv("OCR_TIME_BUDGET_SEC", "65"))
 _SUPPORTED_EXTENSIONS = {
     ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".pptx", ".txt", ".md",
 }
