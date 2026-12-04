@@ -11,7 +11,7 @@ if sys.stdout.encoding != 'utf-8':
 if sys.stderr.encoding != 'utf-8':
     sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 from functools import wraps
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify, Response, send_from_directory, stream_with_context, flash
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, Response, send_from_directory, stream_with_context, flash, has_request_context
 from flask_session import Session
 from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -133,12 +133,15 @@ class RESTDocumentRef:
         self.id = str(doc_id)
         self.url = f"{REST_BASE_URL}/{self.collection_name}/{self.id}?key={FIREBASE_API_KEY}"
 
+    def _headers(self):
+        return self._store._auth_headers()
+
     def get(self):
         cached = self._store.get_cached(self.collection_name, self.id)
         if cached is not None:
             return MemoryDoc(self.id, cached)
         try:
-            r = requests.get(self.url, timeout=5)
+            r = requests.get(self.url, headers=self._headers(), timeout=5)
             if r.status_code == 200:
                 fields = r.json().get('fields', {})
                 data = {k: firestore_to_py(v) for k, v in fields.items()}
@@ -155,10 +158,12 @@ class RESTDocumentRef:
         self._store.set_cached(self.collection_name, self.id, new_data, persist=True)
         try:
             fields = {k: py_to_firestore(v) for k, v in new_data.items()}
-            r = requests.patch(self.url, json={'fields': fields}, timeout=5)
+            r = requests.patch(self.url, headers=self._headers(), json={'fields': fields}, timeout=5)
+            if r.status_code == 401 and self._store._refresh_id_token():
+                r = requests.patch(self.url, headers=self._headers(), json={'fields': fields}, timeout=5)
             if r.status_code >= 400 and not self._store._remote_warned:
                 self._store._remote_warned = True
-                print(f"⚠️ [FIRESTORE REST] Remote sync returned HTTP {r.status_code}; keeping local durable store at {self._store._store_path}")
+                print(f"⚠️ [FIRESTORE REST] Remote sync returned HTTP {r.status_code} ({r.text[:160]}); keeping local durable store at {self._store._store_path}")
         except Exception as e:
             print(f"⚠️ [FIRESTORE REST] Set error (saved locally): {e}")
 
@@ -168,7 +173,7 @@ class RESTDocumentRef:
     def delete(self):
         self._store.delete_cached(self.collection_name, self.id, persist=True)
         try:
-            requests.delete(self.url, timeout=5)
+            requests.delete(self.url, headers=self._headers(), timeout=5)
         except Exception as e:
             print(f"⚠️ [FIRESTORE REST] Delete error (removed locally): {e}")
 
@@ -203,7 +208,9 @@ class RESTCollection:
     def get(self):
         try:
             url = f"{REST_BASE_URL}/{self.name}?pageSize=200&key={FIREBASE_API_KEY}"
-            r = requests.get(url, timeout=5)
+            r = requests.get(url, headers=self._store._auth_headers(), timeout=5)
+            if r.status_code == 401 and self._store._refresh_id_token():
+                r = requests.get(url, headers=self._store._auth_headers(), timeout=5)
             if r.status_code == 200:
                 raw_docs = r.json().get('documents', [])
                 for rd in raw_docs:
@@ -289,6 +296,35 @@ class ResilientRESTFirestore:
                 if persist:
                     self._flush()
 
+    def _auth_headers(self):
+        if has_request_context():
+            token = session.get("firebase_id_token")
+            if token:
+                return {"Authorization": f"Bearer {token}"}
+        return {}
+
+    def _refresh_id_token(self):
+        if not has_request_context():
+            return False
+        refresh_tok = session.get("firebase_refresh_token")
+        if not refresh_tok:
+            return False
+        try:
+            r = requests.post(
+                f"https://securetoken.googleapis.com/v1/token?key={FIREBASE_API_KEY}",
+                data={"grant_type": "refresh_token", "refresh_token": refresh_tok},
+                timeout=5,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                session["firebase_id_token"] = data.get("id_token")
+                session["firebase_refresh_token"] = data.get("refresh_token", refresh_tok)
+                session.modified = True
+                return True
+        except Exception:
+            pass
+        return False
+
     def collection(self, name):
         return RESTCollection(self, name)
 
@@ -296,7 +332,11 @@ try:
     firebase_admin.get_app()
 except ValueError:
     sa_path = os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH")
-    if sa_path and os.path.exists(sa_path):
+    sa_json = (os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS_JSON") or "").strip()
+    if sa_json:
+        cred = credentials.Certificate(json.loads(sa_json))
+        firebase_admin.initialize_app(cred, {'projectId': FIREBASE_PROJECT_ID})
+    elif sa_path and os.path.exists(sa_path):
         cred = credentials.Certificate(sa_path)
         firebase_admin.initialize_app(cred, {'projectId': FIREBASE_PROJECT_ID})
     else:
@@ -668,24 +708,39 @@ def _ensure_active_course_saved():
 
 
 def _transfer_guest_topics(user_id):
-    """Associate guest-created topics and the active topic with the logged-in user."""
-    transferred = 0
+    """Associate guest-created topics, active topic, and their chapters with the logged-in user."""
+    transferred_topic_ids = set()
     guest_id = session.get("guest_id")
     if guest_id:
         try:
             for doc in db.collection('user_topics').where('user_id', '==', guest_id).get():
                 db.collection('user_topics').document(str(doc.id)).update({'user_id': user_id})
-                transferred += 1
+                transferred_topic_ids.add(str(doc.id))
         except Exception as exc:
             print(f"⚠️ [AUTH] Guest topic transfer warning: {exc}")
     if session.get("active_topic_id"):
         try:
-            db.collection('user_topics').document(str(session["active_topic_id"])).update({'user_id': user_id})
-            transferred += 1
+            tid = str(session["active_topic_id"])
+            db.collection('user_topics').document(tid).update({'user_id': user_id})
+            transferred_topic_ids.add(tid)
         except Exception as exc:
             print(f"⚠️ [AUTH] Active topic transfer error: {exc}")
-    if transferred:
-        print(f"🔥 [FIRESTORE AUTH] Associated {transferred} topic(s) with user {user_id}")
+
+    # Re-sync saved chapters for transferred topics so they also land in Cloud Firestore
+    # if they were generated while the user was still an unauthenticated guest.
+    synced_chapters = 0
+    for tid in transferred_topic_ids:
+        try:
+            for ch_doc in db.collection(COURSE_CHAPTERS_COLLECTION).where('topic_id', '==', tid).get():
+                ch_data = ch_doc.to_dict() or {}
+                if ch_data:
+                    db.collection(COURSE_CHAPTERS_COLLECTION).document(str(ch_doc.id)).set(ch_data, merge=True)
+                    synced_chapters += 1
+        except Exception as exc:
+            print(f"⚠️ [AUTH] Chapter sync warning for topic {tid}: {exc}")
+
+    if transferred_topic_ids:
+        print(f"🔥 [FIRESTORE AUTH] Associated {len(transferred_topic_ids)} topic(s) and {synced_chapters} chapter(s) with user {user_id}")
 
 
 # ---------------------------------------------------------------------------
@@ -889,6 +944,10 @@ def create_firebase_auth_user(email, password, display_name=None):
         if r.status_code == 200:
             res_data = r.json()
             local_id = res_data.get("localId")
+            if has_request_context():
+                session["firebase_id_token"] = res_data.get("idToken")
+                session["firebase_refresh_token"] = res_data.get("refreshToken")
+                session.modified = True
             print(f"🔥 [FIREBASE AUTH] Registered user in Firebase Auth Panel: email={email}, localId={local_id}")
             return local_id
         else:
@@ -910,6 +969,10 @@ def verify_firebase_auth_user(email, password):
         if r.status_code == 200:
             res_data = r.json()
             local_id = res_data.get("localId")
+            if has_request_context():
+                session["firebase_id_token"] = res_data.get("idToken")
+                session["firebase_refresh_token"] = res_data.get("refreshToken")
+                session.modified = True
             print(f"🔥 [FIREBASE AUTH] Verified login in Firebase Auth Panel: email={email}, localId={local_id}")
             return local_id
     except Exception as e:
@@ -1020,6 +1083,22 @@ def login():
                 fb_uid = verify_firebase_auth_user(login_id.lower(), password)
                 if fb_uid:
                     user_doc = db.collection('users').document(fb_uid).get()
+                    if not user_doc.exists:
+                        # Auto-create user profile doc if user existed in Firebase Auth only
+                        email_lower = login_id.lower()
+                        fallback_username = email_lower.split("@")[0]
+                        seed_user = {
+                            'username': fallback_username,
+                            'email': email_lower,
+                            'password_hash': generate_password_hash(password),
+                            'display_name': fallback_username,
+                            'user_type': 'child',
+                            'age_range': '11-13',
+                            'firebase_uid': fb_uid,
+                            'created_at': time.time(),
+                        }
+                        db.collection('users').document(fb_uid).set(seed_user)
+                        user_doc = db.collection('users').document(fb_uid).get()
 
         if not user_doc or not user_doc.exists:
             return render_template("login.html", error="Invalid username/email or password.", login_id=login_id)
@@ -1031,6 +1110,10 @@ def login():
                 fb_uid = verify_firebase_auth_user(user_data.get("email"), password)
                 if not fb_uid:
                     return render_template("login.html", error="Invalid username/email or password.", login_id=login_id)
+
+        # Also ensure a Firebase Auth ID token is obtained when logging in via username
+        if user_data.get("email") and not session.get("firebase_id_token"):
+            verify_firebase_auth_user(user_data.get("email"), password)
 
         user_id = user_doc.id
         session["user_id"] = user_id
