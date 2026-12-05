@@ -2517,19 +2517,42 @@ def leaderboard():
     docs = db.collection('leaderboard').order_by('xp', direction=firestore.Query.DESCENDING).limit(10).get()
     return jsonify([d.to_dict() for d in docs])
 
-@app.route("/parent-dashboard")
-def parent_dashboard():
-    if session.get("user_type") != "parent":
-        return redirect(url_for("index"))
-    
-    # Fetch emotion analytics for this user's topics
-    emotion_data = []
+def _build_learning_report_context():
+    """Gather the shared analytics used by the parent and student report views."""
     user_id = session.get("user_id")
+    progress = session.get("chapter_progress") or {}
+    syllabus = (session.get("ai_data") or {}).get("syllabus") or {}
+    profile = session.get("learning_profile") or {}
+    student_name = session.get("student_name") or session.get("display_name") or "Learner"
+
+    # If no topic is active in the session, fall back to the most recently
+    # accessed saved topic so the report still has real progress to show.
+    if user_id and not syllabus:
+        try:
+            topic_docs = db.collection('user_topics').where('user_id', '==', user_id).get()
+            latest = None
+            latest_stamp = ""
+            for doc in topic_docs:
+                topic = doc.to_dict()
+                stamp = _format_timestamp(topic.get("last_accessed") or topic.get("created_at"))
+                if latest is None or stamp >= latest_stamp:
+                    latest = topic
+                    latest_stamp = stamp
+            if latest:
+                syllabus = _safe_json_load(latest.get("syllabus_json"), {}) or {}
+                progress = _safe_json_load(latest.get("chapter_progress_json"), {}) or {}
+                profile = _safe_json_load(latest.get("learning_profile_json"), {}) or profile
+                student_name = latest.get("student_name") or student_name
+        except Exception as topic_exc:
+            print(f"⚠️ [REPORT] Topic fallback skipped: {topic_exc}")
+
+    # Fetch emotion analytics for this user's topics.
+    emotion_data = []
     if user_id:
         docs = db.collection('emotion_logs').where('user_id', '==', user_id).limit(200).get()
         emotion_data = [d.to_dict() for d in docs]
-    
-    # Compute emotion summary
+
+    # Compute emotion summary.
     emotion_summary = {"focused": 0, "bored": 0, "distracted": 0, "stressed": 0, "anxious": 0}
     for e in emotion_data:
         state = e.get("emotion_state", "focused")
@@ -2537,22 +2560,22 @@ def parent_dashboard():
             emotion_summary[state] += 1
     total_readings = sum(emotion_summary.values()) or 1
     emotion_percentages = {k: round(v / total_readings * 100) for k, v in emotion_summary.items()}
-    
-    # Disorder level indicators
+
+    # Disorder level indicators.
     disorder_levels = {
         "anxiety_level": min(100, emotion_percentages.get("anxious", 0) + emotion_percentages.get("stressed", 0)),
         "attention_score": max(0, 100 - emotion_percentages.get("distracted", 0) - emotion_percentages.get("bored", 0)),
         "stress_level": emotion_percentages.get("stressed", 0),
         "engagement_score": emotion_percentages.get("focused", 0)
     }
-    
+
     # Knowledge-gap overview across the learner's topics.
     gap_topics = []
     try:
         if user_id:
             gap_topics = [d.to_dict() for d in db.collection('user_topics').where('user_id', '==', user_id).get()]
     except Exception as gap_exc:
-        print(f"⚠️ [PARENT-DASHBOARD] Gap overview skipped: {gap_exc}")
+        print(f"⚠️ [REPORT] Gap overview skipped: {gap_exc}")
     if session.get("knowledge_gaps"):
         current_gap_topic = {
             "knowledge_gaps_json": json.dumps(session.get("knowledge_gaps", {})),
@@ -2561,17 +2584,46 @@ def parent_dashboard():
         }
         gap_topics.append(current_gap_topic)
     gap_overview = _aggregate_gap_overview(gap_topics)
-    
-    return render_template("parent_dashboard.html", 
-                           student_name=session.get("student_name") or session.get("display_name") or "Learner",
-                           progress=session.get("chapter_progress") or {},
-                           profile=session.get("learning_profile") or {},
-                           syllabus=session.get("ai_data", {}).get("syllabus") or {},
-                           emotion_data=emotion_data,
-                           emotion_summary=emotion_summary,
-                           emotion_percentages=emotion_percentages,
-                           disorder_levels=disorder_levels,
-                           gap_overview=gap_overview)
+
+    return {
+        "student_name": student_name,
+        "progress": progress,
+        "profile": profile,
+        "syllabus": syllabus,
+        "emotion_data": emotion_data,
+        "emotion_summary": emotion_summary,
+        "emotion_percentages": emotion_percentages,
+        "disorder_levels": disorder_levels,
+        "gap_overview": gap_overview,
+    }
+
+
+@app.route("/parent-dashboard")
+def parent_dashboard():
+    if session.get("user_type") != "parent":
+        return redirect(url_for("index"))
+
+    return render_template(
+        "parent_dashboard.html",
+        report_view="parent",
+        section_name="Parental Oversight",
+        **_build_learning_report_context()
+    )
+
+
+@app.route("/my-progress")
+@login_required
+def my_progress():
+    """Student-facing version of the learning report and analytics."""
+    if session.get("user_type") == "parent":
+        return redirect(url_for("parent_dashboard"))
+
+    return render_template(
+        "parent_dashboard.html",
+        report_view="student",
+        section_name="My Progress",
+        **_build_learning_report_context()
+    )
 
 
 # --- EMOTION & ADAPTIVE MODE ENDPOINTS ---

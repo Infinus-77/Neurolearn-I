@@ -83,11 +83,20 @@ def clean_json(raw_text):
     return cleaned
 
 
+def _max_story_panels():
+    """Return configured story panel limit (default 3 to reduce image generation load)."""
+    try:
+        return max(1, min(6, int(os.getenv("STORY_PANEL_COUNT", "3"))))
+    except Exception:
+        return 3
+
+
 def generate_manga_story(chapter_content, chapter_title, key_concepts=None):
     """
     Generate a manga-style story based on chapter content.
     Returns structured panel data for frontend rendering.
     """
+    max_panels = _max_story_panels()
     concepts = ", ".join(key_concepts[:5]) if key_concepts else "the main concepts"
     
     system_prompt = """You are a creative manga story writer for educational content. 
@@ -102,7 +111,7 @@ KEY CONCEPTS: {concepts}
 CONTENT TO TEACH:
 {chapter_content[:3000]}
 
-Create exactly 6 panels for a manga comic that teaches these concepts through an exciting story.
+Create exactly {max_panels} panels for a manga comic that teaches these concepts through an exciting story.
 The story should feature a young student character learning these concepts through an adventure.
 
 IMPORTANT RULES:
@@ -110,7 +119,7 @@ IMPORTANT RULES:
 - Story must be exciting and engaging for young learners (ages 11-16)
 - Dialogue should be natural and fun
 - Include sound effects (SFX) for manga feel
-- The story should have a clear beginning, middle, and end
+- The story should have a clear beginning, middle, and end (3 concise panels total)
 
 Return this exact JSON format:
 {{
@@ -118,7 +127,7 @@ Return this exact JSON format:
     "panels": [
         {{
             "panel_number": 1,
-            "panel_size": "large",
+            "panel_size": "medium",
             "scene_description": "string — detailed visual description for image generation (describe scene, characters, expressions, background, manga style, NO text in image)",
             "dialogue": "string — character dialogue or narration text (2-3 sentences max)",
             "sfx": "string — sound effect text like WHOOSH, BANG, etc. or empty",
@@ -126,22 +135,6 @@ Return this exact JSON format:
         }},
         {{
             "panel_number": 2,
-            "panel_size": "small",
-            "scene_description": "...",
-            "dialogue": "...",
-            "sfx": "...",
-            "concept_taught": "..."
-        }},
-        {{
-            "panel_number": 3,
-            "panel_size": "small",
-            "scene_description": "...",
-            "dialogue": "...",
-            "sfx": "...",
-            "concept_taught": "..."
-        }},
-        {{
-            "panel_number": 4,
             "panel_size": "medium",
             "scene_description": "...",
             "dialogue": "...",
@@ -149,43 +142,29 @@ Return this exact JSON format:
             "concept_taught": "..."
         }},
         {{
-            "panel_number": 5,
-            "panel_size": "wide",
-            "scene_description": "...",
-            "dialogue": "...",
-            "sfx": "...",
-            "concept_taught": "..."
-        }},
-        {{
-            "panel_number": 6,
-            "panel_size": "full",
+            "panel_number": 3,
+            "panel_size": "medium",
             "scene_description": "...",
             "dialogue": "...",
             "sfx": "...",
             "concept_taught": "..."
         }}
     ],
-    "read_aloud_script": "string — full narration script combining all panel dialogues into a smooth read-aloud story (300-500 words)"
+    "read_aloud_script": "string — full narration script combining all panel dialogues into a smooth read-aloud story (150-250 words)"
 }}
-
-Panel sizes must follow this pattern for the asymmetric bento grid:
-- Panel 1: "large" (takes up 2 rows on the left)
-- Panel 2: "small" (top right)
-- Panel 3: "small" (middle right)
-- Panel 4: "medium" (bottom left)
-- Panel 5: "wide" (bottom right, wider)
-- Panel 6: "full" (full width finale)
 """
     
     try:
-        print(f"📖 [STORY-GEN] Generating manga story for: {chapter_title}")
+        print(f"📖 [STORY-GEN] Generating manga story ({max_panels} panels) for: {chapter_title}")
         raw_response = call_groq(system_prompt, user_prompt)
         cleaned = clean_json(raw_response)
         story_data = json.loads(cleaned, strict=False)
         
-        # Validate
-        if "panels" not in story_data or len(story_data["panels"]) < 4:
+        # Validate and cap panel count to limit image generation load
+        panels = story_data.get("panels")
+        if not isinstance(panels, list) or len(panels) < 1:
             raise ValueError("Insufficient panels generated")
+        story_data["panels"] = panels[:max_panels]
         
         print(f"✓ [STORY-GEN] Generated {len(story_data['panels'])} panels: {story_data.get('story_title', 'Untitled')}")
         return story_data
@@ -198,12 +177,12 @@ Panel sizes must follow this pattern for the asymmetric bento grid:
             "panels": [
                 {
                     "panel_number": i + 1,
-                    "panel_size": ["large", "small", "small", "medium", "wide", "full"][i],
+                    "panel_size": ["medium", "medium", "medium", "medium", "wide", "full"][i],
                     "scene_description": f"A young student discovering {chapter_title} in a magical library",
                     "dialogue": f"Panel {i+1}: Let's explore {chapter_title}! This is going to be amazing!",
-                    "sfx": ["WHOOSH!", "SPARKLE!", "ZAP!", "BOOM!", "FLASH!", "SHINE!"][i],
+                    "sfx": ["WHOOSH!", "SPARKLE!", "SHINE!", "BOOM!", "FLASH!", "ZAP!"][i],
                     "concept_taught": concepts
-                } for i in range(6)
+                } for i in range(max_panels)
             ],
             "read_aloud_script": f"Welcome to the adventure of {chapter_title}! Join our hero as they discover the amazing world of {concepts}. Through exciting challenges and discoveries, we'll learn together!"
         }
@@ -336,17 +315,19 @@ def generate_manga_image(scene_description, panel_number=1):
 
 def generate_manga_images_batch(panels):
     """
-    Generate images for all panels. Returns panels with image_data field added.
+    Generate images for up to STORY_PANEL_COUNT panels (default 3).
+    Returns panels with image_data field added.
     Generates images sequentially to avoid rate limits.
     """
-    for panel in panels:
+    capped_panels = list(panels or [])[:_max_story_panels()]
+    for panel in capped_panels:
         image_b64 = generate_manga_image(
             panel.get("scene_description", ""),
             panel.get("panel_number", 0)
         )
         panel["image_data"] = image_b64  # Could be None if generation fails
     
-    return panels
+    return capped_panels
 
 
 def fetch_card_image(query):

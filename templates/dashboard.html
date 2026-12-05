@@ -92,6 +92,15 @@
             <i class="fas fa-book-reader mr-2 text-lg" style="color: #6C63FF;"></i> Your Learning Topics
         </h2>
         <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
+            {% if session.get('user_type') == 'parent' %}
+            <a href="/parent-dashboard" class="btn-secondary px-6 py-3 text-sm" id="parent-dashboard-btn">
+                <i class="fas fa-chart-line mr-2"></i> Parent View
+            </a>
+            {% else %}
+            <a href="/my-progress" class="btn-secondary px-6 py-3 text-sm" id="my-progress-btn">
+                <i class="fas fa-chart-line mr-2"></i> My Progress
+            </a>
+            {% endif %}
             <a href="/" class="btn-primary px-8 py-3 text-sm" id="start-new-topic-btn">
                 <i class="fas fa-plus-circle mr-2"></i> Start New Topic
             </a>

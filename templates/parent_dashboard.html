@@ -4,18 +4,19 @@
 {% set syl = syllabus or {} %}
 {% set prof = profile or {} %}
 {% set chapters_list = syl.chapters if (syl and syl.chapters) else [] %}
+{% set is_student_view = report_view == 'student' %}
 <div class="max-w-6xl mx-auto pt-8 animate-slide-up">
     <!-- Header -->
     <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-12">
         <div>
-            <span class="text-[10px] font-bold uppercase tracking-widest px-2 py-1 rounded" style="color: #FF6B6B; background: rgba(255,107,107,0.08);">Parental Oversight</span>
-            <h1 class="text-4xl font-bold font-heading mt-2 uppercase tracking-tighter">{{ student_name or 'Learner' }}'s Learning Report</h1>
+            <span class="text-[10px] font-bold uppercase tracking-widest px-2 py-1 rounded" style="color: #FF6B6B; background: rgba(255,107,107,0.08);">{{ section_name or 'Parental Oversight' }}</span>
+            <h1 class="text-4xl font-bold font-heading mt-2 uppercase tracking-tighter">{% if is_student_view %}My Learning Report{% else %}{{ student_name or 'Learner' }}'s Learning Report{% endif %}</h1>
             <p class="text-sm italic" style="color: #9B96B0;">{{ syl.topic_title or 'Learning Module' }} — Overall Progress</p>
         </div>
         
         <div class="flex gap-4">
             <button onclick="window.print()" class="btn-secondary px-6 py-3 text-xs"><i class="fas fa-print mr-2"></i> Print Report</button>
-            <a href="/chapters" class="btn-primary px-8 py-3 text-xs">Return to Roadmap</a>
+            <a href="{% if is_student_view %}/dashboard{% else %}/chapters{% endif %}" class="btn-primary px-8 py-3 text-xs">{% if is_student_view %}Back to Dashboard{% else %}Return to Roadmap{% endif %}</a>
         </div>
     </div>
 
@@ -189,7 +190,7 @@
                 <div class="text-center py-8">
                     <p class="text-3xl mb-3">📷</p>
                     <p class="text-sm mb-2" style="color: #9B96B0;">No emotion data yet</p>
-                    <p class="text-xs" style="color: #5E5877;">Data will appear once the student uses the webcam emotion monitor during learning.</p>
+                    <p class="text-xs" style="color: #5E5877;">Data will appear once {% if is_student_view %}you use{% else %}the student uses{% endif %} the webcam emotion monitor during learning.</p>
                 </div>
                 {% endif %}
             </div>
@@ -235,7 +236,7 @@
                     <div class="text-center py-8">
                         <p class="text-3xl mb-3">✅</p>
                         <p class="text-sm font-bold" style="color: #2ED573;">No flags raised!</p>
-                        <p class="text-xs" style="color: #5E5877;">The student maintained good focus throughout.</p>
+                        <p class="text-xs" style="color: #5E5877;">{% if is_student_view %}You maintained good focus throughout.{% else %}The student maintained good focus throughout.{% endif %}</p>
                     </div>
                     {% endif %}
                 </div>
@@ -243,7 +244,7 @@
                 <div class="text-center py-8">
                     <p class="text-3xl mb-3">🏳️</p>
                     <p class="text-sm mb-2" style="color: #9B96B0;">No flags yet</p>
-                    <p class="text-xs" style="color: #5E5877;">Attention flags will appear when the emotion monitor detects boredom, distraction, or stress.</p>
+                    <p class="text-xs" style="color: #5E5877;">Attention flags will appear when the emotion monitor detects {% if is_student_view %}boredom, distraction, or stress in your sessions.{% else %}boredom, distraction, or stress.{% endif %}</p>
                 </div>
                 {% endif %}
             </div>
@@ -268,18 +269,30 @@
             </div>
 
             <div class="glass p-8" style="border-color: rgba(78,205,196,0.12); background: rgba(78,205,196,0.03);">
-                <h3 class="text-xs font-bold uppercase tracking-widest mb-4" style="color: #4ECDC4;">Instructor Reflections</h3>
+                <h3 class="text-xs font-bold uppercase tracking-widest mb-4" style="color: #4ECDC4;">{% if is_student_view %}Your Coach's Reflections{% else %}Instructor Reflections{% endif %}</h3>
                 <div class="space-y-4">
                     <div class="pl-4 py-1" style="border-left: 2px solid rgba(78,205,196,0.25);">
                         <p class="text-xs italic" style="color: #9B96B0;">
-                            {% if disorder_levels.engagement_score >= 70 %}
-                                "Student is showing excellent engagement. The adaptive learning system is working well. Consider increasing difficulty for the next topic."
-                            {% elif disorder_levels.attention_score < 50 %}
-                                "Attention levels are lower than expected. The system has been switching to Simple Mode frequently. Consider shorter, more interactive sessions."
-                            {% elif disorder_levels.anxiety_level > 40 %}
-                                "Some anxiety detected during sessions. Story Mode was activated to provide a calmer learning experience. Consider discussing any concerns with the student."
+                            {% if is_student_view %}
+                                {% if disorder_levels.engagement_score >= 70 %}
+                                    "You're showing excellent engagement. The adaptive system is working well — keep the momentum going and try a slightly harder topic next."
+                                {% elif disorder_levels.attention_score < 50 %}
+                                    "Your attention has dipped in some sessions, so the system switched to Simple Mode. Try shorter, more interactive sessions with a quick break in between."
+                                {% elif disorder_levels.anxiety_level > 40 %}
+                                    "Some stress showed up during sessions, so Story Mode stepped in to keep things calmer. Take your time — it's okay to pause when you need to."
+                                {% else %}
+                                    "You're progressing at a healthy pace. The adaptive system keeps adjusting content to how you're feeling in real time."
+                                {% endif %}
                             {% else %}
-                                "Student is progressing at a healthy pace. The adaptive system has been adjusting content delivery based on real-time emotional feedback."
+                                {% if disorder_levels.engagement_score >= 70 %}
+                                    "Student is showing excellent engagement. The adaptive learning system is working well. Consider increasing difficulty for the next topic."
+                                {% elif disorder_levels.attention_score < 50 %}
+                                    "Attention levels are lower than expected. The system has been switching to Simple Mode frequently. Consider shorter, more interactive sessions."
+                                {% elif disorder_levels.anxiety_level > 40 %}
+                                    "Some anxiety detected during sessions. Story Mode was activated to provide a calmer learning experience. Consider discussing any concerns with the student."
+                                {% else %}
+                                    "Student is progressing at a healthy pace. The adaptive system has been adjusting content delivery based on real-time emotional feedback."
+                                {% endif %}
                             {% endif %}
                         </p>
                     </div>

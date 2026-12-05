@@ -116,33 +116,44 @@ class SimpleModeRenderer {
         let imageHTML = '';
         if (card.image && card.image.url) {
             imageHTML = `
-                <div class="simple-card-image-wrap">
-                    <img
-                        class="simple-card-image"
-                        src="${card.image.url}"
-                        alt="${card.heading || 'concept image'}"
-                        loading="lazy"
-                        onerror="this.parentElement.style.display='none'"
-                    />
-                    ${card.image.attribution ? `<span class="simple-card-img-attr">📷 ${card.image.attribution}</span>` : ''}
+                <div class="simple-card-media">
+                    <div class="simple-card-image-wrap">
+                        <img
+                            class="simple-card-image"
+                            src="${card.image.url}"
+                            alt="${card.heading || 'concept image'}"
+                            loading="lazy"
+                            onerror="this.closest('.simple-card-media').style.display='none'; this.closest('.simple-card-inner')?.classList.remove('simple-card-inner--split');"
+                        />
+                        ${card.image.attribution ? `<span class="simple-card-img-attr">📷 ${card.image.attribution}</span>` : ''}
+                    </div>
                 </div>`;
         }
-        
+
+        const headerRowHTML = imageHTML
+            ? `<div class="simple-card-title-row">
+                    <span class="simple-card-emoji"><i class="fas fa-bookmark" style="font-size:1.35rem;color:var(--card-accent)"></i></span>
+                    <h3 class="simple-card-heading">${card.heading || 'Key Concept'}</h3>
+               </div>`
+            : `<div class="simple-card-emoji"><i class="fas fa-bookmark" style="font-size:1.75rem;color:var(--card-accent)"></i></div>
+               <h3 class="simple-card-heading">${card.heading || 'Key Concept'}</h3>`;
+
         return `
             <div class="simple-card ${index === 0 ? 'active' : ''}" 
                  data-card-idx="${index}"
                  style="--card-bg: ${colors.bg}; --card-border: ${colors.border}; --card-accent: ${colors.accent}">
-                <div class="simple-card-inner">
-                    <div class="simple-card-emoji"><i class="fas fa-bookmark" style="font-size:2rem;color:var(--card-accent)"></i></div>
-                    <h3 class="simple-card-heading">${card.heading || 'Key Concept'}</h3>
+                <div class="simple-card-inner ${imageHTML ? 'simple-card-inner--split' : ''}">
                     ${imageHTML}
-                    <p class="simple-card-content">${card.content || ''}</p>
-                    <div class="simple-card-analogy">
-                        <i class="fas fa-lightbulb" style="color: var(--card-accent)"></i>
-                        <span>${card.analogy || ''}</span>
-                    </div>
-                    <div class="simple-card-counter">
-                        ${index + 1} / ${this.cards.length}
+                    <div class="simple-card-body">
+                        ${headerRowHTML}
+                        <p class="simple-card-content">${card.content || ''}</p>
+                        <div class="simple-card-analogy">
+                            <i class="fas fa-lightbulb" style="color: var(--card-accent)"></i>
+                            <span>${card.analogy || ''}</span>
+                        </div>
+                        <div class="simple-card-counter">
+                            ${index + 1} / ${this.cards.length}
+                        </div>
                     </div>
                 </div>
             </div>

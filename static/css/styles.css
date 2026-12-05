@@ -1293,14 +1293,14 @@ select option {
 /* ═══════════════════════════════════════════════ */
 
 .simple-mode-wrapper {
-    max-width: 800px;
+    max-width: 980px;
     margin: 0 auto;
-    padding: 1rem;
+    padding: 0.5rem 1rem 4.25rem;
 }
 
 .simple-mode-header {
     text-align: center;
-    margin-bottom: 1.5rem;
+    margin-bottom: 0.75rem;
 }
 
 .simple-mode-title-row {
@@ -1358,7 +1358,7 @@ select option {
 .simple-cards-viewport {
     overflow: hidden;
     border-radius: 14px;
-    margin-bottom: 1.5rem;
+    margin-bottom: 0.9rem;
 }
 
 .simple-cards-track {
@@ -1382,28 +1382,65 @@ select option {
     background: var(--bg-secondary);
     border: 1px solid var(--border-glass);
     border-radius: 14px;
-    padding: 2.5rem 2rem;
+    padding: 1.5rem 1.75rem;
     text-align: center;
     box-shadow: var(--shadow-md);
 }
 
+.simple-card-inner--split {
+    display: grid;
+    grid-template-columns: minmax(250px, 44%) 1fr;
+    gap: 1.5rem;
+    align-items: center;
+    text-align: left;
+    padding: 1.35rem 1.65rem;
+}
+
+.simple-card-media {
+    width: 100%;
+    min-width: 0;
+}
+
+.simple-card-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.simple-card-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.65rem;
+}
+
 .simple-card-emoji {
-    font-size: 2.5rem;
-    margin-bottom: 1rem;
+    font-size: 2rem;
+    margin-bottom: 0.75rem;
+}
+
+.simple-card-inner--split .simple-card-emoji {
+    margin-bottom: 0;
+    line-height: 1;
+    flex-shrink: 0;
 }
 
 .simple-card-heading {
     font-family: var(--font-heading);
-    font-size: 1.3rem;
+    font-size: 1.28rem;
     font-weight: 700;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.65rem;
+}
+
+.simple-card-inner--split .simple-card-heading {
+    margin-bottom: 0;
 }
 
 .simple-card-content {
-    font-size: 1rem;
+    font-size: 0.98rem;
     color: var(--text-secondary);
-    margin-bottom: 1rem;
-    line-height: 1.7;
+    margin-bottom: 0.85rem;
+    line-height: 1.6;
 }
 
 .simple-card-analogy {
@@ -1414,10 +1451,15 @@ select option {
     font-size: 0.85rem;
     font-style: italic;
     color: var(--text-muted);
-    padding: 0.75rem 1rem;
+    padding: 0.65rem 0.95rem;
     background: var(--bg-tertiary);
     border-radius: 10px;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.6rem;
+}
+
+.simple-card-inner--split .simple-card-analogy {
+    justify-content: flex-start;
+    text-align: left;
 }
 
 .simple-card-counter {
@@ -1426,27 +1468,37 @@ select option {
     font-weight: 600;
 }
 
+.simple-card-inner--split .simple-card-counter {
+    text-align: right;
+}
+
 /* Simple Card Image */
 .simple-card-image-wrap {
     width: 100%;
     border-radius: 10px;
     overflow: hidden;
-    margin: 0.75rem 0;
+    margin: 0.5rem 0;
     position: relative;
     background: var(--bg-secondary);
-    max-height: 200px;
     display: flex;
     flex-direction: column;
     align-items: center;
 }
 
+.simple-card-inner--split .simple-card-image-wrap {
+    margin: 0;
+    background: transparent;
+}
+
 .simple-card-image {
     width: 100%;
-    max-height: 190px;
-    object-fit: cover;
+    height: auto;
+    max-height: min(300px, 44vh);
+    object-fit: contain;
     border-radius: 10px;
     display: block;
-    border: 2px solid var(--card-border, rgba(124,58,237,0.2));
+    background: #F8FAFC;
+    border: 1px solid var(--card-border, #CBD5E1);
     transition: transform 0.3s ease;
 }
 
@@ -1457,9 +1509,31 @@ select option {
 .simple-card-img-attr {
     font-size: 0.62rem;
     color: var(--text-muted);
-    margin-top: 3px;
+    margin-top: 4px;
     align-self: flex-end;
     padding-right: 4px;
+}
+
+@media (max-width: 768px) {
+    .simple-card-inner--split {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+        text-align: center;
+        padding: 1.25rem;
+    }
+    .simple-card-title-row {
+        justify-content: center;
+    }
+    .simple-card-inner--split .simple-card-analogy {
+        justify-content: center;
+        text-align: center;
+    }
+    .simple-card-inner--split .simple-card-counter {
+        text-align: center;
+    }
+    .simple-card-image {
+        max-height: 210px;
+    }
 }
 
 /* Simple Navigation */

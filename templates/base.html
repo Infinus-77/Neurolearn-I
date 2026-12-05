@@ -106,6 +106,8 @@
 
                     {% if session.get('user_type') == 'parent' %}
                         <a href="/parent-dashboard" class="px-3 py-2 text-sm font-bold text-slate-600 hover:text-slate-900" id="nav-parent-view">Parent View</a>
+                    {% else %}
+                        <a href="/my-progress" class="px-3 py-2 text-sm font-bold text-slate-600 hover:text-slate-900" id="nav-my-progress">My Progress</a>
                     {% endif %}
 
                     <!-- Logout -->
